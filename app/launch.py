@@ -89,7 +89,7 @@ def launch(port=8126, role="all", *, container=False):
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
-        raise SystemExit("此数据目录的墨片已在运行。") from None
+        raise SystemExit("此数据目录的智绘已在运行。") from None
     local_bus = cfg.queue.backend == "redis" and not cfg.queue.url
     stopped = False
 

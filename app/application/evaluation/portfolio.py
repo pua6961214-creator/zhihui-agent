@@ -200,7 +200,8 @@ def select_campaign(renderer, plan, upload, folder, step):
             trial = plan.model_copy(deep=True)
             shot = next(s for s in trial.shots if s.kind == k)
             alt = alternate(trial, shot)
-            if not alt:
+            anchor = getattr(plan.production, "anchors", {}).get(k)
+            if not alt or (anchor and alt.anchor != anchor):
                 continue
             trial.creative.options[k] = [alt]
             try:

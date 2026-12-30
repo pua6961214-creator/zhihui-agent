@@ -5,6 +5,7 @@ x-code: &code
   init: true
 x-local: &local
   STUDIO_AUTO_CLEAN: "0"
+  STUDIO_DRAFT_DAYS: ${STUDIO_DRAFT_DAYS:-7}
   STUDIO_DISCOVERY: ""
   STUDIO_SHOPPING: "0"
   STUDIO_PRODUCT_SYNC: "0"
@@ -86,7 +87,7 @@ services:
     depends_on:
       bootstrap: {condition: service_completed_successfully}
       redis: {condition: service_healthy}
-    ports: ["127.0.0.1:${MOPIAN_PORT:-18126}:8126"]
+    ports: ["127.0.0.1:${MOPIAN_PORT:-18136}:8126"]
     networks: [default, queue]
     volumes: [workspace:/opt/mopian/runtime]
     environment:

@@ -1,4 +1,4 @@
-"""从墨片本地脱敏追踪日志中导出一轮静态 HTML。无需启动服务。"""
+"""从智绘本地脱敏追踪日志中导出一轮静态 HTML。无需启动服务。"""
 
 import argparse
 import json
@@ -74,7 +74,7 @@ def report(rows, demo=False):
         <summary><span style="padding-left:{level * 12}px">{label} <small>{role}</small></span>
         <b>{row["ms"]:,.2f} ms</b><i><em style="left:{100 * offset / total:.4f}%;width:{100 * row["ms"] / total:.4f}%"></em></i></summary>
         <pre>{info}</pre></details>""")
-    text = "模拟模型 · 本机 OTLP 接收验证" if demo else "墨片 Agent · 本机追踪"
+    text = "模拟模型 · 本机 OTLP 接收验证" if demo else "智绘 Agent · 本机追踪"
     page = Path(__file__).with_name("trace_report.html").read_text(encoding="utf-8")
     return (
         page.replace("@TITLE@", text)

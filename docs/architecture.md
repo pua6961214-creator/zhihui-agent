@@ -57,10 +57,10 @@ flowchart TD
   Stream --> Worker[独立 Worker 消费组]
   Worker -->|租约、工具断点与回执| DB
   Worker --> Harness[单轮 Harness 与预算]
-  Harness --> Main[AgentScope 主 Agent]
+  Harness --> Main[LangGraph 主流程]
   Main --> Decide[Orchestrator 业务编排]
   Decide <-->|工具定义与观察摘要| LLM[对话模型或本地规则]
-  Decide -->|每步一个操作| Tools[按轮校验的 Toolkit]
+  Decide -->|每步一个操作| Tools[LangChain 工具与参数校验]
   LLM --> Gateway[模型适配器与预算预留]
   Registry[版本化 Prompt Registry] --> Gateway
   Tools --> Supervisor[Supervisor 与角色预算]
@@ -108,7 +108,12 @@ flowchart TD
   Supervisor --> Designer[视觉设计]
   Designer --> Creative
   Creative --> Gateway
-  Creative --> Render[动态分区与分层合成]
+  Creative -->|先看方案| Draft[保存分镜与素材，释放 Worker]
+  Draft --> DB
+  UI -->|卡片或对话编辑| Draft
+  Draft -->|确认当前版本| Stream
+  Creative -->|一键出图| Render[动态分区与分层合成]
+  Flow -->|读取已确认分镜| Render
   Supervisor --> Reviewer[质量评审]
   Render --> Reviewer
   Reviewer -->|问题与目标图| Supervisor
@@ -123,7 +128,7 @@ flowchart TD
 
 [查看第十八阶段回归记录](regression-18.md)
 
-参考 Globex 的分层方式，墨片按设计、商品、检索和会话组织业务。所有服务在本项目内装配。API 和 Worker 使用同一套应用用例与模型路由，启动时无需导入 Globex。
+参考 Globex 的分层方式，智绘按设计、商品、检索和会话组织业务。所有服务在本项目内装配。API 和 Worker 使用同一套应用用例与模型路由，启动时无需导入 Globex。
 
 ```mermaid
 flowchart LR
@@ -163,6 +168,7 @@ flowchart LR
 | 读写设计记忆和反馈 | [memory.py](../app/presentation/routers/memory.py) | [记忆规则](../app/application/memory)、[存储实现](../app/infrastructure/persistence/design_memory.py) |
 | 历史对话、底图预览与删除 | [threads.py](../app/presentation/routers/threads.py) | [对话用例](../app/application/usecases/conversation.py)、[预览处理](../app/application/product/previews.py) |
 | 上传底图、发消息、接收 SSE、查看参考图 | [runs.py](../app/presentation/routers/runs.py) | [任务提交](../app/application/usecases/submission.py)、[本轮上下文](../app/application/workflows/turn.py) |
+| 方案卡与对话修改、确认或取消 | [drafts.py](../app/presentation/routers/drafts.py) | [增量修改与保护](../app/application/usecases/drafts.py)、[草稿存储](../app/infrastructure/persistence/drafts.py) |
 | 风格预览和示例 | [assets.py](../app/presentation/routers/assets.py) | [合成器](../app/infrastructure/rendering/compositor.py) |
 | 创建套图、复用实拍、修改文案与打包 | [jobs.py](../app/presentation/routers/jobs.py) | [作品用例](../app/application/usecases/works.py)、[套图工作流](../app/application/workflows/workflow.py) |
 
@@ -213,13 +219,13 @@ npm --prefix frontend run build
 
 ## 主 Agent 与工具
 
-[P12 多 Agent 调度](p12.md) 在每轮 Harness 中创建五个独立的角色会话。AgentScope 的外层工具保留业务参数契约，内部通过 SubAgentTool 委派。角色根据经过筛选的任务图和自己的回执做本地决策。只有绑定到本次任务的业务工具能访问对应文件或模型服务。Redis Worker 负责领取整轮作业，与五个业务角色分开计数。
+[LangGraph 工作流](../app/application/agents/graph.py) 只编译一次。对话和镜头制作共用这张图。决策节点根据可用工具和执行回执选择商品分析、竞品检索、营销文案、视觉设计、质量评审或交付节点。节点完成后重新决策，直到任务结束。图状态只有节点名和步数，文件、预算和运行时对象留在本轮上下文。五个角色都在同一任务进程内执行，增加角色不会增加 Worker。
 
-参考 Globex 的主 Agent、工具注册与事件记录分层。每条消息使用独立的 AgentScope 2.0.8 Agent 和 Toolkit。一轮工具执行在同一进程内完成，关闭上下文压缩工具和运行状态注入。
+LangChain 用 Pydantic 入参注册对话工具及角色工具，通过 `RunnableLambda` 接入已配置的模型适配器。[Supervisor](../app/application/agents/supervisor.py) 校验授权、可用动作和剩余预算。每轮保留独立的角色记录，文件路径和密钥由服务端掌握。
 
 1. `conversation.py` 锁定本轮对话并占用任务名额，`turn.py` 绑定当前底图、最近六轮、上一版作品和服务端配置。图片、店铺响应、候选链接和任务目录留在服务端。
-2. `main_agent.py` 的 `StudioChatModel` 在有图时先调用识别工具。原生模型逐步读取文字和结构化摘要，选择下一项工具或直接回答。模型可从候选数量、来源可用性、主体位置、色调和文案结构判断下一步。对话接口不接收图片、商品页原句、OCR 原文或访问凭据。独立图文服务与图搜仍按配置接收缩略图。
-3. `product_tools.py` 每步重新计算允许的工具及来源。模型一次返回多项独立检索时，先校验整批工具、参数和来源，再逐项通过 AgentScope 串行执行并发送事件。本地库先于平台检索，每个工具执行前重新校验。重复调用或混入分析、制图时整批拒绝。Pydantic 拒绝额外字段，模型不能控制服务器地址、文件路径、凭据或任务编号。整轮上限 8 次工具调用，制图至多一次。制图或查看完成即结束。
+2. `main_agent.py` 的主流程 在有图时先调用识别工具。原生模型逐步读取文字和结构化摘要，选择下一项工具或直接回答。模型可从候选数量、来源可用性、主体位置、色调和文案结构判断下一步。对话接口不接收图片、商品页原句、OCR 原文或访问凭据。独立图文服务与图搜仍按配置接收缩略图。
+3. `product_tools.py` 每步重新计算允许的工具及来源。模型一次返回多项独立检索时，先校验整批工具、参数和来源，再逐项调用 LangChain 工具并发送事件。本地库先于平台检索，每个工具执行前重新校验。重复调用或混入分析、制图时整批拒绝。Pydantic 拒绝额外字段，模型不能控制服务器地址、文件路径、凭据或任务编号。整轮上限 8 次工具调用，制图至多一次。制图或查看完成即结束。
 4. JSON 兼容模型返回一次 Direction，规则模式直接解析文字。这两条路径使用相同工具，按候选及分析状态推进。对话选 `local` 使用本地规则，仍按本轮指定的生图服务和检索范围执行。对话选 `auto` 优先自定义连接，再按目录顺序选择可用模型，缺少对话模型时启用规则。
 5. 原生模型返回空文本或文本被截断时，仅对附新底图且明确要求制图的请求尝试本地合成。只读、采集、尚需外部检索或下载、已有制图任务等情形不自动恢复。拒答、异常协议和非法工具调用均停止。恢复过程使用已有底图和本地背景，不重发模型请求。
 
@@ -230,18 +236,45 @@ npm --prefix frontend run build
 | `search_designs` | 设计库有素材且本轮允许。用完整画面和可选目标色调查找设计构图 |
 | `search_products` | 允许检索且有新图。来源为 auto、brand 或启用的平台，受用户要求约束。返回商品数、图数、平台状态和可选的采集统计。跨平台没有可用样本且未限定平台时，最多再查一次品牌目录 |
 | `analyze_references` | 本轮有候选图才可调用。选出可用主图和详情图，返回构图、色调及文案结构。如只要求分析，单独保存报告与参考缩略图 |
-| `create_product_set` | 允许制图且已完成必要的检索和分析。复用识别结果及选中的参考，应用用户指定的文案和风格，在本轮 Worker 子进程生成四张图片 |
+| `create_product_set` | 允许制图且已完成必要的检索和分析。复用识别结果及选中的参考，应用用户指定的文案和风格，按模式保存待确认分镜或继续制作四张图片 |
 | `revise_product_set`、`show_product_image` | 未传新图且有已完成作品，修改或查看当前会话最近的作品。纯查看不创建任务 |
+
+### MCP 只读工具
+
+[命令行客户端](../scripts/mcp_client.py)复用同一张 LangGraph 图，按输入选择商品分析、检索和质量评审节点。各节点通过 MCP 客户端调用[本地 stdio 服务](../app/mcp_server.py)。工作台继续在进程内执行原有工具，两条路径共用视觉、检索和质量评估代码。MCP 进程不创建 `Studio` 或 `JobStore`，连接时不会触发任务恢复。详见[运行示例与数据边界](mcp.md)。
+
+## 方案确认与恢复
+
+工作台上传时向 `/api/runs` 发送 `creation_mode=preview` 和 `planning_mode=local`。选 `instant` 跳过人工确认，选 `online` 才允许策划使用已选的在线模型和检索能力。明确要求离线或禁止检索时继续收紧范围。只分析不会建草稿。旧脚本省略 `creation_mode` 时，`/api/runs` 和 `/api/chat` 沿用原逻辑。`/api/jobs` 仍直接制作。
+
+1. [分镜](../app/application/tools/design_tools.py)完成 `direct_shots` 时，先看方案模式把当前 `DesignPlan`、制作配置的公开 ID 和素材存入现有数据库。此轮状态为 `done`，返回 `turn.draft`，不占用 Worker。卡片只预览抠图、色调和位置。
+2. [方案卡](../frontend/src/PlanCard.tsx)和对话共用 PATCH 接口。JSON 带 `thread` 和 `version`。手工修改可传 `style` 及 `shots`，对话只传 `message`。文字指令在本地按子句解析。无法确定图种时返回 422，整批不写入。
+3. 确认时在同一个事务中认领版本、登记制作任务。重复提交同一版本复用任务。旧版、已提交后修改或未经修改再次提交质检问题均返回 409。草稿已取消、已过期或不属于该对话时返回 404。
+4. [制作流程](../app/application/workflows/fulfillment.py)直接读取已确认方案，不重新识别和策划。质检保护文案、显隐、风格和指定位置。排版仍冲突时退回问题图片和原因，保留可用背景。改风格会使原背景失效。确认后产生独立制作轮次，按新 `run.id` 订阅 SSE。
+5. `design_drafts` 只维护当前版本，素材位于 `studio_files` 的 `drafts` 范围。有效修改和质检退回按 `STUDIO_DRAFT_DAYS` 重新计时，默认 7 天。访问和启动时清理过期数据，服务空闲时每小时回收。制作中不回收。交付后只暂留版本和任务的关联，清理草稿不会删除作品。
+6. 队列仍使用原租约、业务断点和外部调用回执。非队列模式重启时，[运行日志](../app/infrastructure/persistence/journal.py)会把已经完成的套图重新关联到对话。若确认后尚未完成，系统保留可用草稿，作废旧确认版本，等待用户核对后重新提交。
+
+以第 1 版卖点图为例，向 `PATCH /api/drafts/{id}` 发送以下 JSON，替换实际对话 ID。
+
+```json
+{
+  "thread": "0123456789abcdef0123456789abcdef",
+  "version": 1,
+  "shots": {"feature": {"headline": "随手拎起", "anchor": "left"}}
+}
+```
+
+每次使用返回的最新版本。下一次 PATCH 带 `message` 为「整套换成暖调，细节图去掉文字」。确认和取消只传当前 `thread`、`version`。风格可选 `garden / warm / cool`，位置可选 `auto / left / center / right`。三张宣传图 `scene / feature / detail` 可修改 `headline / subtitle / hidden / anchor`。白底图 `white` 固定无字居中。
 
 ## 混合检索
 
 模型可用时，CLIP 提供基准语义，SigLIP 2 和 DINOv2 分别补充语义与外观证据，PP-OCRv5 提取包装短词。主体与设计在各自候选集中使用[加权 RRF](../app/application/retrieval/fusion.py)合并通道名次。缺少多路权重或可用缓存时允许回退。用[检索配对评测](../eval/multichannel.md)比较同类率，用[性能评测](performance.md)查看实际执行的工具、检索耗时与恢复行为。两个评测的筛选条件和分母不同。
 
-主 Agent 的自动检索分支在 [ProductTurn](../app/application/workflows/turn.py) 内绑定本轮品类、允许的平台和写入范围。[StudioChatModel](../app/application/agents/main_agent.py) 根据可用工具和真实命中量依次调度识别、双库查询、按需补搜和参考分析。切换到原生工具模型后，检索前置步骤仍由后端约束，模型只看到结构化摘要，无法指定 URL、文件或权限。
+主 Agent 的自动检索分支在 [ProductTurn](../app/application/workflows/turn.py) 内绑定本轮品类、允许的平台和写入范围。[主流程](../app/application/agents/main_agent.py) 根据可用工具和真实命中量依次调度识别、双库查询、按需补搜和参考分析。切换到原生工具模型后，检索前置步骤仍由后端约束，模型只看到结构化摘要，无法指定 URL、文件或权限。
 
 [检索词生成](../app/application/retrieval/search_terms.py) 结合用户指定的品名和视觉模型推断，由 [SearchTerms](../app/domain/catalog/discovery.py) 校验。已有品类保留 CLIP 原型，新品类按名称精确分组，不参与旧品类投票。[CategorySearch](../app/infrastructure/commerce/category_search.py) 复核商品身份和标题。[DiscoverProducts](../app/application/usecases/discovery.py) 调用 [CandidateMatcher](../app/infrastructure/vector/candidate_match.py) 按图筛选，再通过 [DiscoveryStore](../app/infrastructure/commerce/discovery_store.py) 提交 MySQL，复用现有队列写入向量并记录同步进度。合格画面直接交给当轮 `ReferenceSearch`，无需再次下载。详见[自动采集配置](product-collection.md#对话中自动发现同类商品)与[集成测试](../tests/test_open_discovery.py)。
 
-参照 Globex 将图片编码、索引和工具分层。领域端口见 [visual.py](../app/domain/retrieval/visual.py)。[VisualLibrary](../app/application/retrieval/library.py) 负责组织入库与查询，组合根注入 [VisualEncoder](../app/infrastructure/embedding/visual_encoder.py) 和 [SQLiteVectorIndex](../app/infrastructure/vector/vector_index.py)。墨片独立运行，不依赖 Globex 进程、外部向量 API 或 Qdrant。
+参照 Globex 将图片编码、索引和工具分层。领域端口见 [visual.py](../app/domain/retrieval/visual.py)。[VisualLibrary](../app/application/retrieval/library.py) 负责组织入库与查询，组合根注入 [VisualEncoder](../app/infrastructure/embedding/visual_encoder.py) 和 [SQLiteVectorIndex](../app/infrastructure/vector/vector_index.py)。智绘独立运行，不依赖 Globex 进程、外部向量 API 或 Qdrant。
 
 两个本地工具每轮各可调用一次，参数只有 `top_k` 和设计库可选的 `style`。服务端绑定本轮图片与检索范围。明确要求混合检索时，工具集会等选定且可用的检索渠道返回后再开放分析。新版菜单通过 `next_reference_tool` 统一约束原生工具和本地规则的执行顺序。选择仅本地双库时依次查询主体和设计，不访问平台。只指定单库或平台时缩小工具范围。
 
@@ -290,11 +323,15 @@ npm --prefix frontend run build
 | --- | --- |
 | GET /api/model-options | 返回 defaults、chat_models、image_models、search_modes。选项只含 id 和 name，默认值由服务端生成 |
 | GET /api/models | 兼容旧版。返回 default_id 和 models，每项仅 id、name。兼容读取 /api/config 时返回同一份公开目录 |
-| POST /api/runs | multipart 的 message、image、thread、chat_model_id、image_model_id、search_mode，可选 style。首次省略 thread。返回 202 与会话快照，最后一轮的 run.id 用于订阅 |
+| POST /api/runs | multipart 的 message、image、thread、chat_model_id、image_model_id、search_mode，可选 style、creation_mode 和 planning_mode。首次省略 thread。返回 202 与会话快照，最后一轮的 run.id 用于订阅 |
 | GET /api/runs/{run_id}/events | SSE。可用 ?after=序号 或 Last-Event-ID 请求头续读，头部格式为 轮次ID:序号。无新事件且已结束返回 204，游标不匹配返回 409 |
 | GET /api/runs/{run_id}/references/{index} | 取仅分析时入选的参考缩略图，序号从 0 起 |
 | POST /api/chat | 同一套表单和工具流程，同步等待本轮结束后返回会话。长任务推荐使用 /api/runs |
-| GET /api/threads | 按更新时间排列的对话、所含任务 ID 和运行状态 |
+| GET /api/drafts/{id}/preview?thread={thread} | 获取方案卡的透明主体预览 |
+| PATCH /api/drafts/{id} | 保存卡片或对话修改，返回带最新草稿的会话 |
+| POST /api/drafts/{id}/confirm | 确认当前版本，返回 202 与会话快照 |
+| DELETE /api/drafts/{id} | 取消尚未提交的方案并清理临时素材 |
+| GET /api/threads | 按更新时间排列的对话、所含任务 ID 和运行状态。有待确认方案时返回 has_draft |
 | GET /api/threads/{id} | 对话历史和各轮任务进度。查看消息携带 reference，指向当时版本与图种 |
 | GET /api/threads/{id}/turns/{seq}/preview | 新上传的底图消息携带 preview_url。按对话 ID 和消息序号读取本地 WebP 预览，追加 ?small=true 读取缩略图 |
 | DELETE /api/threads/{id} | 删除整条对话、预览及事件。执行中返回 409，找不到返回 404。保留已生成作品，阻止其作为独立旧对话重新出现 |

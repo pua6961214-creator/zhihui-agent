@@ -1,4 +1,4 @@
-"""将授权用于本地检索的 MySQL 商品图增量同步到墨片双库。"""
+"""将授权用于本地检索的 MySQL 商品图增量同步到智绘双库。"""
 
 import argparse
 import json

@@ -1,4 +1,4 @@
-"""墨片独立的 OTel Provider。单应用生命周期，禁用全局自动埋点和默认环境变量导出。"""
+"""智绘独立的 OTel Provider。单应用生命周期，禁用全局自动埋点和默认环境变量导出。"""
 
 import base64
 import json
@@ -82,7 +82,7 @@ class TraceConfig:
                 headers["authorization"] = "Basic " + token
             return str(u.copy_with(path="/api/public/otel/v1/traces")), headers
         except (ValueError, httpx.InvalidURL):
-            raise StudioError("请核对墨片追踪模式、OTLP 地址或独立的 Langfuse 项目凭据。") from None
+            raise StudioError("请核对智绘追踪模式、OTLP 地址或独立的 Langfuse 项目凭据。") from None
 
 
 class OtlpSink(SpanExporter):
@@ -165,7 +165,7 @@ class Telemetry:
                     SimpleSpanProcessor(LocalSink(cfg.data / "traces"))
                 )
             except OSError:
-                log.warning("无法初始化墨片本地追踪目录")
+                log.warning("无法初始化智绘本地追踪目录")
         if destination:
             self.provider.add_span_processor(
                 BatchSpanProcessor(

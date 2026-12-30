@@ -27,6 +27,7 @@ TOP = {
     "resources.json",
     "uv.lock",
     "启动商品图工作台.command",
+    "启动商品图工作台.cmd",
 }
 DIRS = {
     "app",

@@ -18,6 +18,8 @@ class RunTrace:
         self.selection = None
         self.memory = None
         self.execution = None
+        # 仅在最终事务中提交草稿，素材和配置不进入 SSE 或执行日志。
+        self.publish_draft = None
         self.active = None
         self.emit("RUN_STARTED")
 

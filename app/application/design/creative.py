@@ -72,6 +72,27 @@ def select_style(story, style):
         story.scene.stage = recolor(story.scene.stage, style)
 
 
+def lock_style(plan, style):
+    """将商家确认的冷暖选择同步到分镜、摄影与候选版式。兼容同色系的品牌色板。"""
+    from app.application.memory.selector import STYLES
+
+    prod = plan.production
+    plan.brief.style = style
+    plan.brief.auto_style = False
+    prod.mood = {"garden": "garden", "warm": "warm", "cool": "prism"}[style]
+    if STYLES.get(prod.locked_palette) != style:
+        prod.locked_palette = {"garden": "jade", "warm": "amber", "cool": "cobalt"}[style]
+    if prod.shoot:
+        prod.shoot.palette = prod.locked_palette
+    if prod.director:
+        prod.director.palette = prod.locked_palette
+    for kind in (Kind.SCENE, Kind.FEATURE, Kind.DETAIL):
+        frame = getattr(plan.creative.story, kind)
+        frame.setting = {"garden": "botanical", "warm": "sunlit", "cool": "prism"}[style]
+        if frame.stage:
+            frame.stage = frame.stage.model_copy(update={"palette": prod.locked_palette})
+
+
 def direct(plan, folder, provider, request, step, *, library=None):
     library = library or knowledge()
     family = family_of(plan)

@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>墨片 · DeepSeek Flash 长对话实测</title>
+<title>智绘 Agent · DeepSeek Flash 长对话实测</title>
 <style>
 :root{--ink:#142941;--muted:#50657a;--line:#d9e3e8;--bg:#f2f6f8;--a:#596e99;--b:#007662;--teal:#048a76;--amber:#994619;--sand:#fff4e7}
 *{box-sizing:border-box}body{font:15px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft Yahei",sans-serif;color:var(--ink);margin:0;background:var(--bg);font-variant-numeric:tabular-nums}
@@ -30,7 +30,7 @@ details{margin-top:20px;padding:12px 0}summary{font-weight:650;cursor:pointer}de
 </style></head>
 <body><main>
 <div id="overview">
-<header><div class="stamp"><i></i>墨片 AGENT　/　长对话回归</div><small id="stamp"></small></header>
+<header><div class="stamp"><i></i>智绘 Agent　/　长对话回归</div><small id="stamp"></small></header>
 <h1>DeepSeek Flash 实测 · P13 与 P14</h1>
 <p id="lead"></p>
 <div class="head"><nav id="tabs" aria-label="选择测试分组">
@@ -64,7 +64,7 @@ details{margin-top:20px;padding:12px 0}summary{font-weight:650;cursor:pointer}de
 <p>取图需版本与目标正确且能打开 1600 × 1600 图片。改标题需保留原版，生成不同的新海报并核对计划标题。原图尺寸允许自然语言包裹正确尺寸，不得出现冲突尺寸。连续回放沿用原有 6 个交付检查点。其余 30 轮咨询另查是否误调看图，未计入原任务分母。所有调用都计入全程 Token 和费用。</p>
 <p>用量包括系统提示、工具定义、本轮输入、历史和输出，计数取自官方 usage。账单可能受两版共享前缀、服务端缓存与结算时间影响。无缓存计算仅将命中输入按未命中价格重算，其余条件不变。价格来自 <a href="https://api-docs.deepseek.com/zh-cn/quick_start/pricing/">DeepSeek 公开定价</a>。<span id="rate"></span></p>
 </details>
-<footer>墨片 · 隔离测试库　/　一次真实模型回放　/　未上传图片、未调用外部生图或付费子任务</footer>
+<footer>智绘 Agent · 隔离测试库　/　一次真实模型回放　/　未上传图片、未调用外部生图或付费子任务</footer>
 </main>
 <script>
 const {report:R,rows,queries}=__DATA__;

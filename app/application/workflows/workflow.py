@@ -12,6 +12,7 @@ from app.application.evaluation.scene_quality import is_food
 from app.application.evaluation.set_review import invalidate_review
 from app.application.harness import active, workflow_scope
 from app.application.harness.trace import handled
+from app.application.product.materials import recognition_image
 from app.application.product.product_source import bind_source, verify_cutout
 from app.application.retrieval.research import ReferenceSearch, adapt
 from app.domain.design.models import Brief, Copy, DesignPlan, Kind, StudioError
@@ -70,7 +71,8 @@ class GenerateSet:
                     profile, subject = self.vision.analyze(path, image, brief.name)
                     subject.save(folder / "cutout.png", compress_level=3)
                     step(21, "正在确认商品信息与品类")
-                    return profile, subject, self.agent.recognize(brief, profile, image)
+                    product = recognition_image(profile, image, subject)
+                    return profile, subject, self.agent.recognize(brief, profile, product)
 
                 profile, subject, idea = run.supervisor.perform("inspect_product", inspect)
                 plan = run.supervisor.perform(
@@ -157,12 +159,29 @@ class GenerateSet:
     def render(
         self, job_id, folder, plan, direction, step, upload, request="", extras=None, *, recall=None
     ):
+        self.produce(folder, plan, direction, step, upload, request, extras, recall=recall)
+        self.store.update(job_id, "done", 100, "套图已完成", plan)
+
+    def produce(
+        self,
+        folder,
+        plan,
+        direction,
+        step,
+        upload,
+        request="",
+        extras=None,
+        *,
+        recall=None,
+        prepared=False,
+    ):
         from app.application.tools.design_tools import DesignTools
 
-        DesignTools(self, folder, plan, direction, step, upload, request, extras, recall).run()
+        DesignTools(
+            self, folder, plan, direction, step, upload, request, extras, recall, prepared=prepared
+        ).run()
         active.get().supervisor.perform("check_delivery", review_exports, folder, plan)
         plan.execution = active.get().audit()
-        self.store.update(job_id, "done", 100, "套图已完成", plan)
 
     def check_existing(self, folder, plan, was_food=False):
         if plan.source:
@@ -255,6 +274,8 @@ class GenerateSet:
                             fixed_dish=plan.production.fixed_dish,
                             takes=plan.production.takes.copy(),
                             locked_anchor=plan.production.locked_anchor,
+                            anchors=plan.production.anchors.copy(),
+                            protected_copy=plan.production.protected_copy.copy(),
                             props=plan.production.props,
                             omit_props=plan.production.omit_props.copy(),
                             title_face=plan.production.title_face,
@@ -262,9 +283,14 @@ class GenerateSet:
                             unified=plan.production.unified,
                         )
                     if plan.creative:
-                        from app.application.design.creative import select_style
+                        from app.application.design.creative import lock_style, select_style
 
-                        select_style(plan.creative.story, direction.style)
+                        if plan.production and (
+                            before.production.locked_palette or before.production.protected_copy
+                        ):
+                            lock_style(plan, direction.style)
+                        else:
+                            select_style(plan.creative.story, direction.style)
                         plan.creative.options.clear()
                     plan.brief.auto_style = False
                     plan.brief.style = direction.style

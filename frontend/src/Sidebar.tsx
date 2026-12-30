@@ -15,6 +15,7 @@ import { type Thread, api, type Result, file, displayedDate, errorMessage } from
 import { Dialog } from "./Dialog";
 
 export type Modal = "find" | "library" | "help" | "memory" | null;
+const modifier = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
 export function Sidebar({
   threads,
   current,
@@ -39,7 +40,7 @@ export function Sidebar({
       <div className="side-top row">
         <div className="brand">
           <img src="/mark.svg" alt="" />
-          墨片 <span>Agent</span>
+          智绘
         </div>
         <button className="icon" title="收起侧边栏" aria-label="收起侧边栏" onClick={toggle}>
           <PanelLeft />
@@ -48,11 +49,11 @@ export function Sidebar({
       <nav>
         <button className="new" disabled={disabled} onClick={create}>
           <SquarePen />
-          新对话<kbd>⌘ ⇧ O</kbd>
+          新对话<kbd>{modifier} ⇧ O</kbd>
         </button>
         <button onClick={() => show("find")} disabled={disabled}>
           <Search />
-          搜索对话<kbd>⌘ K</kbd>
+          搜索对话<kbd>{modifier} K</kbd>
         </button>
         <button onClick={() => show("library")} disabled={disabled}>
           <Images />
@@ -77,6 +78,7 @@ export function Sidebar({
               >
                 {t.running ? <LoaderCircle className="spin" /> : <MessageSquare />}
                 <span>{t.title}</span>
+                {t.has_draft && !t.running && <small className="thread-draft">待确认</small>}
               </button>
               <button
                 className="thread-delete"
@@ -127,7 +129,7 @@ export function DeleteThread({
   return (
     <Dialog title="删除这条对话？" close={() => !busy && close()}>
       <p className="delete-title">「{thread.title}」</p>
-      <p>对话、底图预览和工具记录将永久删除。已生成的套图会保留在作品库。</p>
+      <p>对话、未完成的方案、临时素材和工具记录将永久删除。已生成的套图会保留在作品库。</p>
       {error && (
         <div className="error" role="alert">
           {error}
@@ -228,7 +230,7 @@ export function SearchDialog({
 }
 export function Guide({ close, tryExample }: { close: () => void; tryExample: () => void }) {
   return (
-    <Dialog title="和墨片一起创作" close={close}>
+    <Dialog title="和智绘一起创作" close={close}>
       <h3>一张底图开始</h3>
       <p>
         上传一张底图就能设计四张图。也可以依次上传底图、散装、细节、侧面和背面，点击附图旁的名称调整用途。侧面、背面请用同款实拍，保留完整轮廓，使用纯色或透明背景。支持
@@ -237,12 +239,20 @@ export function Guide({ close, tryExample }: { close: () => void; tryExample: ()
       <p>
         散装食品请用透明或纯色背景，颗粒之间留出空隙。无法核实时保留原包装。展开「查看选图依据」可了解附图是否入选、每张宣传图用了什么构图。
       </p>
-      <h3>组合模型和检索模式</h3>
+      <h3>先看方案或一键出图</h3>
+      <p>
+        默认先看方案。点选场景海报、卖点展示或细节特写，调整文案和主体位置。也可以说“整套换成暖调，细节图去掉文字”。白底图始终无字。确认前不会开始制作成品。
+      </p>
+      <p>
+        方案默认保留 7
+        天，实际期限见卡片。保存修改后重新计时。下次打开带有“待确认”的对话就能继续。选择“一键出图”会跳过确认，直接制作。
+      </p>
+      <h3>选择模型和检索范围</h3>
       <p>
         对话模型理解需求、调度工具，生图模型负责场景背景。两项可以分别切换。在线服务可能接收近期对话、商品、参考图及含附图的成品缩略图。
       </p>
       <p>
-        自动检索优先查本地双库，参考不足时按需联网。也可以只查双库、直接联网或关闭检索。允许保存的平台素材会进入双库，本轮可说“不要入库”。
+        新建套图默认在本地策划。开启“在线增强”后，策划可用所选在线服务，自动检索会在本地参考不足时联网补充。允许保存的平台素材会进入双库，本轮可说“不要入库”。
       </p>
       <p>
         完全离线时，请选「本地助手」和「本地合成」，检索选「仅本地双库」或「关闭检索」。仅限制检索来源时，所选在线模型仍会运行。

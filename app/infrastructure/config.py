@@ -79,6 +79,7 @@ class Settings:
     chat_name: str = "默认对话模型"
     native_tools: bool = False
     agent_decisions: int = 0
+    draft_days: int = 7
     context_window: int = 12288
     catalog: Path | None = None
     default_id: str = "auto"
@@ -154,6 +155,12 @@ class Settings:
             raise StudioError(
                 "请检查 STUDIO_BUDGET_REQUESTS、IMAGES、TOKENS、SECONDS 和 FAILURE_LIMIT 的整数范围。"
             ) from None
+        try:
+            draft_days = int(value("DRAFT_DAYS") or "7")
+            if draft_days < 1:
+                raise ValueError
+        except ValueError:
+            raise StudioError("STUDIO_DRAFT_DAYS 请填写正整数天数。") from None
         settings = cls(
             Path(value("DATA_DIR") or ROOT / "runtime").resolve(),
             value("VISION_URL"),
@@ -194,6 +201,7 @@ class Settings:
             chat_name=value("CHAT_NAME") or "默认对话模型",
             native_tools=flag("CHAT_NATIVE_TOOLS"),
             agent_decisions=max(0, min(5, int(value("AGENT_DECISIONS") or "0"))),
+            draft_days=draft_days,
             context_window=window,
             catalog=ROOT / (value("MODEL_CATALOG") or "configs/models.toml"),
             default_id=value("DEFAULT_MODEL") or "auto",

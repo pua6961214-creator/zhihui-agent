@@ -21,6 +21,16 @@ class ToolBatch:
     calls: tuple[tuple[str, dict], ...]
 
 
+class RunOptions(BaseModel):
+    """留空沿用旧入口。草稿引用只由确认接口在校验版本后绑定。"""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    creation: Literal["", "preview", "instant"] = ""
+    planning: Literal["local", "online"] = "local"
+    draft: str = ""
+    version: int = 0
+
+
 class DesignInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     strategy: Literal["auto", "studio", "graphic", "editorial"] = "auto"

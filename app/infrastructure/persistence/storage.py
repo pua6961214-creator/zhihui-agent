@@ -12,7 +12,7 @@ from app.application.product.previews import make_previews
 from app.domain.design.models import DesignPlan
 from app.domain.session.chat import ThreadBusy
 from app.infrastructure.persistence.journal import RunJournal
-from app.infrastructure.queue.task_state import check_lease, in_attempt, init_tasks, lock
+from app.infrastructure.queue.task_state import check_lease, clock, in_attempt, init_tasks, lock
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +41,14 @@ class JobStore:
                 progress INTEGER NOT NULL, message TEXT NOT NULL, plan TEXT, version INTEGER DEFAULT 1
             )""")
             init_tasks(db)
+            db.execute("""CREATE TABLE IF NOT EXISTS design_drafts(
+                id TEXT PRIMARY KEY, thread TEXT NOT NULL, version INTEGER NOT NULL,
+                expires INTEGER NOT NULL, document TEXT, task TEXT UNIQUE)""")
+            db.execute("CREATE INDEX IF NOT EXISTS drafts_thread ON design_drafts(thread)")
+            db.execute("CREATE INDEX IF NOT EXISTS drafts_expiry ON design_drafts(expires)")
+            db.execute("""CREATE TABLE IF NOT EXISTS studio_files(
+                scope TEXT, task TEXT, name TEXT, digest TEXT NOT NULL,
+                body BLOB NOT NULL, PRIMARY KEY(scope,task,name))""")
             db.execute("""UPDATE jobs SET state='failed',message='服务已重启，请重新生成。'
                           WHERE state IN ('queued','running')
                           AND NOT EXISTS (SELECT 1 FROM queue_tasks WHERE id=jobs.id)""")
@@ -218,6 +226,12 @@ class Conversations:
             if legacy:
                 jobs.append(thread)
             db.executemany("REPLACE INTO detached_jobs VALUES(?)", [(j,) for j in jobs])
+            db.execute(
+                """DELETE FROM studio_files WHERE scope='drafts' AND task IN
+                          (SELECT id FROM design_drafts WHERE thread=?)""",
+                (thread,),
+            )
+            db.execute("DELETE FROM design_drafts WHERE thread=?", (thread,))
             if self.store.shared:
                 db.executemany(
                     "DELETE FROM studio_files WHERE scope='reports' AND task=?",
@@ -301,10 +315,15 @@ class Conversations:
 
     def recent(self):
         with self.store.session() as db:
-            rows = db.execute("""SELECT t.thread AS id, t.prompt, t.created, t.job_id,
-                    j.plan,j.state,r.state AS run_state FROM turns t LEFT JOIN jobs j ON j.id=t.job_id
+            rows = db.execute(
+                """SELECT t.thread AS id, t.prompt, t.created, t.job_id,
+                    j.plan,j.state,r.state AS run_state,d.id AS draft
+                    FROM turns t LEFT JOIN jobs j ON j.id=t.job_id
                     LEFT JOIN runs r ON r.turn_seq=t.seq
-                    ORDER BY t.seq DESC""").fetchall()
+                    LEFT JOIN design_drafts d ON d.id=r.id AND d.task IS NULL AND d.expires>?
+                    ORDER BY t.seq DESC""",
+                (clock(db),),
+            ).fetchall()
             old = db.execute(
                 "SELECT id,created,plan FROM standalone_jobs ORDER BY created DESC"
             ).fetchall()
@@ -323,6 +342,8 @@ class Conversations:
             )
             if row["prompt"]:
                 entry["title"] = row["prompt"][:70]
+            if row["draft"]:
+                entry["has_draft"] = True
             if row["state"] == "done":
                 entry["jobs"].append(row["job_id"])
                 if not entry["product"]:

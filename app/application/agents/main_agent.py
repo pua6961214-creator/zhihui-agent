@@ -1,14 +1,8 @@
-"""每轮一个 AgentScope 主 Agent。每步仅向模型提供可用工具和结构化的业务观察。"""
+"""主 Agent 使用受限的 LangChain 工具，由 LangGraph 根据业务观察逐步调度。"""
 
-import uuid
-
-from agentscope.agent import Agent, ContextConfig, InjectionConfig, ReActConfig
-from agentscope.credential import CredentialBase
-from agentscope.formatter import OpenAIChatFormatter
-from agentscope.message import TextBlock, ToolCallBlock, UserMsg
-from agentscope.model import ChatModelBase, ChatResponse
-
+from app.application.agents.graph import run_graph
 from app.application.agents.orchestrator import Orchestrator
+from app.application.agents.supervisor import OWNER
 from app.application.harness import MAX_STEPS, execution
 from app.application.harness.trace import stage
 from app.application.prompts.registry import prompt
@@ -18,83 +12,64 @@ from app.domain.design.models import StudioError
 from app.domain.session.chat import Direction
 
 
-def response(block):
-    return ChatResponse(content=[block], is_last=True)
-
-
-class StudioChatModel(ChatModelBase):
-    def __init__(self, turn, registry):
-        super().__init__(
-            credential=CredentialBase(),
-            model="mopian",
-            parameters=self.Parameters(),
-            stream=False,
-            max_retries=0,
-        )
-        self.formatter = OpenAIChatFormatter()
-        self.turn = turn
-        self.registry = registry
-        self.steps = 0
-        self.pending = False
-        self.director = Orchestrator(turn, registry)
-        self.saved_choice = restore_turn(registry, self.director)
-        self.steps = len(turn.observations)
-
-    async def _call_api(self, model_name, messages, tools=None, tool_choice=None, **kwargs):
-        t = self.turn
-        if self.registry.failed or t.final is not None:
-            return response(TextBlock(text="本轮结束。"))
-        if self.pending and len(t.observations) != self.steps:
-            raise StudioError("工具未正常返回，已停止本轮操作。")
-        if self.steps >= MAX_STEPS:
-            raise StudioError("本轮工具调用已达上限。")
-        with stage("agent.decide", step=self.steps + 1):
-            if cp := self.registry.harness.checkpoints:
-                cp.phase = f"decide/{self.steps}"
-            choice = self.saved_choice or self.director.decide(tools, self.steps)
-        if isinstance(choice, Direction):
-            t.final = choice
-            return response(TextBlock(text=choice.answer))
-        name, args = choice
-        data = self.registry.validate(name, args)
-        if cp and not self.saved_choice:
-            save_turn(self.registry, "下一步工具决策", choice)
-        self.saved_choice = None
-        self.steps += 1
-        self.pending = True
-        return response(
-            ToolCallBlock(
-                id=uuid.uuid4().hex, name=name, input=data.model_dump_json(exclude_defaults=True)
-            )
-        )
-
-
-async def run_agent(turn):
+def run_agent(turn):
     with stage("mopian.agent", "agent"), execution(turn.cfg) as run:
         try:
+            if turn.options.draft:
+                from app.application.workflows.fulfillment import confirm
+
+                return confirm(turn)
             command = turn.studio.memory.command(turn)
             if command is not None:
                 return command
-            return await _reply(turn)
+            return _reply(turn)
         finally:
             turn.trace.execution = run.audit()
 
 
-async def _reply(turn):
+def _reply(turn):
     registry = ProductTools(turn)
-    model = StudioChatModel(turn, registry)
-    agent = Agent(
-        name="mopian",
-        system_prompt=prompt("agent"),
-        model=model,
-        toolkit=registry.toolkit,
-        context_config=ContextConfig(compression_tool_enabled=False),
-        injection_config=InjectionConfig(inject_runtime_state=False),
-        react_config=ReActConfig(max_iters=MAX_STEPS + 2),
-    )
-    await agent.reply(UserMsg(name="user", content=turn.text or "为底图生成商品套图"))
-    if registry.failed:
-        raise registry.failed
+    director = Orchestrator(turn, registry)
+    saved = restore_turn(registry, director)
+    pending = None
+    prompt("agent")
+
+    def decide():
+        nonlocal saved, pending
+        if turn.final is not None:
+            return None
+        steps = len(turn.observations)
+        if steps >= MAX_STEPS:
+            raise StudioError("本轮工具调用已达上限。")
+        with stage("agent.decide", step=steps + 1):
+            if cp := registry.harness.checkpoints:
+                cp.phase = f"decide/{steps}"
+            choice = saved or director.decide(registry.toolkit.values(), steps)
+        if isinstance(choice, Direction):
+            turn.final = choice
+            return None
+        name, args = choice
+        data = registry.validate(name, args)
+        if cp and not saved:
+            save_turn(registry, "下一步工具决策", choice)
+        saved = None
+        pending = name, data.model_dump(mode="json", exclude_unset=True)
+        return OWNER.get(name, "fulfillment")
+
+    def execute(role):
+        nonlocal pending
+        name, args = pending
+        pending = None
+        before = len(turn.observations)
+        if OWNER.get(name, "fulfillment") != role:
+            raise StudioError("当前角色没有此工具的权限。")
+        registry.toolkit[name].invoke(args)
+        if registry.failed:
+            raise registry.failed
+        if len(turn.observations) != before + 1:
+            raise StudioError("工具未正常返回，已停止本轮操作。")
+
+    run_graph(decide, execute)
     if turn.final is None:
         raise StudioError("主 Agent 未完成本轮操作，请重试。")
     return turn.final

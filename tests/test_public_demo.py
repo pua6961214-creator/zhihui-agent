@@ -103,6 +103,29 @@ def test_missing_index_fails(tmp_path):
         demo.check_index(tmp_path)
 
 
+def test_startup_probes_remain_scoped_to_examples(tmp_path):
+    from app.domain.retrieval.visual import Asset
+    from app.infrastructure.vector.vector_index import SQLiteVectorIndex
+
+    index = SQLiteVectorIndex(tmp_path)
+    encoder = demo.visual_encoder.VisualEncoder()
+    with index.connect(write=True) as conn:
+        for kind, category in KINDS.items():
+            for space in ("subject", "design"):
+                for i in range(N + 6):
+                    # Six real catalog entries exactly match the probe and take all top slots.
+                    source = demo.SOURCE if i < N else "abo"
+                    pid = f"{source}:{kind}-{i}"
+                    image = fixture(kind, min(i, N), space == "design").convert("RGBA")
+                    asset = Asset(space, pid, pid, category, category)
+                    index.write_asset(conn, asset, encoder.embed(space, image), encoded(image))
+    original = index.path.read_bytes()
+    expected = dict.fromkeys(("subject", "design"), N * len(KINDS))
+    assert demo.check_index(tmp_path)["vectors"] == expected
+    assert index.path.read_bytes() == original
+    assert index.counts()["subject"] == (N + 6) * len(KINDS)
+
+
 def test_public_queries_are_the_same_as_smoke_uploads():
     from io import BytesIO
 

@@ -155,7 +155,7 @@ class Worker:
             while not self.stopping:
                 try:
                     self.bus.setup()
-                    log.info("墨片 Worker 已连接队列")
+                    log.info("智绘 Worker 已连接队列")
                     while not self.stopping:
                         self.step()
                 except (RedisError, sqlite3.Error, OSError) as exc:

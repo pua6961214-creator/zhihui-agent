@@ -1,4 +1,4 @@
-# 墨片 Commerce-100
+# 智绘 Commerce-100
 
 [P0 并发、断点恢复和费用](../docs/performance.md) 单独使用真实 Redis 和离线工具链。运行 `make performance-report` 可直接从已归档数据生成[便携报告](../docs/p0-report.html)，不需要 Eval 图库或模型凭据。
 

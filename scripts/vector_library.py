@@ -87,7 +87,7 @@ def seed(library, vision):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="管理墨片本地商品参考图库")
+    parser = argparse.ArgumentParser(description="管理智绘本地商品参考图库")
     parser.add_argument("--data-dir", type=Path)
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("status")

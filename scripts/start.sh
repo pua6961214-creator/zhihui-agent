@@ -27,7 +27,7 @@ if [[ ! -f frontend/dist/index.html ]] || [[ -n "$(find frontend/src frontend/pu
 fi
 if [[ "${STUDIO_AUTO_CLEAN:-1}" == 1 ]]; then
   # Keep archive compression off the API startup path.
-  ( .venv/bin/python -B scripts/storage_cleanup.py --auto || echo "磁盘维护未完成，墨片照常运行。" >&2 ) &
+  ( .venv/bin/python -B scripts/storage_cleanup.py --auto || echo "磁盘维护未完成，智绘照常运行。" >&2 ) &
 fi
-echo "启动墨片 Agent，服务就绪后访问 http://127.0.0.1:8126 ，按 Ctrl+C 退出。"
+echo "启动智绘 Agent，服务就绪后访问 http://127.0.0.1:8126 ，按 Ctrl+C 退出。"
 exec .venv/bin/python -m app.launch

@@ -2,6 +2,7 @@
 services:
   studio:
     environment:
+      STUDIO_DEFAULT_MODEL: "${STUDIO_DEFAULT_MODEL:-auto}"
       STUDIO_DEEPSEEK_KEY: "${STUDIO_DEEPSEEK_KEY:-}"
       STUDIO_QWEN_KEY: "${STUDIO_QWEN_KEY:-}"
       STUDIO_IMAGE_URL: "${STUDIO_IMAGE_URL:-}"

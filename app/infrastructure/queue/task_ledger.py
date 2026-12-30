@@ -4,6 +4,7 @@ import json
 import uuid
 
 from app.domain.session.chat import Direction
+from app.infrastructure.persistence.drafts import settle_draft
 from app.infrastructure.queue.task_state import clock, lock
 
 ACTIVE = "('queued','running','retry')"
@@ -192,6 +193,7 @@ class Ledger:
 
     @staticmethod
     def finish(db, key, state, reason):
+        settle_draft(db, key, state == "done")
         db.execute(
             """UPDATE queue_tasks SET state=?,reason=?,settled=?,token=NULL,lease=0,
                     thread=NULL,payload='{}' WHERE id=?""",

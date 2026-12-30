@@ -92,7 +92,7 @@ def catalog():
                 platform=SOURCE,
                 product_id=key,
                 category=category,
-                brand="墨片示例",
+                brand="智绘示例",
                 title=f"{category} · 演示款 {i + 1:02d}",
                 source=source,
                 approved=True,

@@ -26,7 +26,7 @@ DesignTools 在四张文件完成后，执行可独立恢复的 review_campaign�
 .venv/bin/python -m eval.paired21 --blind
 ```
 
-4. python -m scripts.publish_designs 默认只读预检。经授权执行 --apply 时，先核对两份回归报告、来源和图片摘要，再备份墨片 MySQL 三张表、SQLite 图库、语义与 OCR 缓存。仅给已有商品追加详情图与来源。增量 CLIP 和设计向量一起写入 SQLite，保留既有批量缓存。MySQL 和 SQLite 使用独立事务，若前者已提交而后者中断，重跑同一批次可以补齐缺失向量。运行完成后逐条校验图片内容与语义检索可见性。备份位于 runtime/backups/design21-*，不能公开。
+4. python -m scripts.publish_designs 默认只读预检。经授权执行 --apply 时，先核对两份回归报告、来源和图片摘要，再备份智绘 MySQL 三张表、SQLite 图库、语义与 OCR 缓存。仅给已有商品追加详情图与来源。增量 CLIP 和设计向量一起写入 SQLite，保留既有批量缓存。MySQL 和 SQLite 使用独立事务，若前者已提交而后者中断，重跑同一批次可以补齐缺失向量。运行完成后逐条校验图片内容与语义检索可见性。备份位于 runtime/backups/design21-*，不能公开。
 
 ## 本轮记录
 

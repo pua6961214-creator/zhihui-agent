@@ -1,4 +1,4 @@
-"""管理墨片项目独享的 MySQL 8.4 实例，不使用系统默认实例或登录配置。"""
+"""管理智绘项目独享的 MySQL 8.4 实例，不使用系统默认实例或登录配置。"""
 
 import argparse
 import os
@@ -132,9 +132,9 @@ def main():
             start()
         elif SOCKET.exists():
             stop()
-            print("已关闭墨片 MySQL。")
+            print("已关闭智绘 MySQL。")
         else:
-            print("墨片 MySQL 当前未运行。")
+            print("智绘 MySQL 当前未运行。")
     except (pymysql.MySQLError, OSError, subprocess.CalledProcessError) as exc:
         code = exc.args[0] if isinstance(exc, pymysql.MySQLError) else type(exc).__name__
         raise SystemExit(f"MySQL 操作失败（{code}），请检查 runtime/mysql/server.log。") from None

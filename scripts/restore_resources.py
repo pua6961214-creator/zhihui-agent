@@ -1,4 +1,4 @@
-"""Check or restore the data files of a Mopian checkout, without network access."""
+"""Check or restore the data files of a local project checkout, without network access."""
 
 import argparse
 import hashlib

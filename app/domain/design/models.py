@@ -122,7 +122,7 @@ class AdAssessment(BaseModel):
 
 class CampaignReview(BaseModel):
     attempts: list[dict] = Field(default_factory=list)
-    model: str = "CLIP ViT-B/32 + 墨片电商广告 v1"
+    model: str = "CLIP ViT-B/32 + 智绘电商广告 v1"
     status: Literal["passed", "retained", "replaced", "unavailable", "superseded"]
     before: dict[Kind, AdAssessment] = Field(default_factory=dict)
     trial: dict[Kind, AdAssessment] = Field(default_factory=dict)

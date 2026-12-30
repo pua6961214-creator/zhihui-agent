@@ -43,11 +43,22 @@ async def submit_turn(
     background,
     timeout,
     run_sync,
+    options=None,
 ) -> tuple[str, bool]:
     """返回对话 ID 和同步等待是否超时。超时只结束等待，任务继续执行。"""
     if not studio.tasks:
         key, task = await run_sync(
-            studio.chat.start, thread, text, image, style, route, search, background, extras, owner
+            studio.chat.start,
+            thread,
+            text,
+            image,
+            style,
+            route,
+            search,
+            background,
+            extras,
+            owner,
+            options=options,
         )
         if not background:
             await run_sync(task.result)
@@ -63,6 +74,7 @@ async def submit_turn(
         style=style,
         search=search,
         owner=owner,
+        options=options,
     )
     if background:
         return key, False

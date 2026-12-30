@@ -4,13 +4,13 @@ import {
   PanelLeft,
   SquarePen,
   ImagePlus,
-  Feather,
-  Lightbulb,
+  LayoutGrid,
   Images,
   ChevronDown,
 } from "lucide-react";
 import {
   api,
+  ApiError,
   blank,
   extraRoles,
   type ExtraRole,
@@ -19,6 +19,7 @@ import {
   styles,
   unfinished,
   type Draft,
+  type DesignDraft,
   type ModelCatalog,
   type ModelSelection,
   type Thread,
@@ -27,13 +28,15 @@ import {
   type RunEvent,
   type Turn,
 } from "./api";
-import { restoreSelection, selectionKey } from "./ModelPicker";
-import { Aurora } from "./Aurora";
+import { canEnhance, restoreSelection, selectionKey } from "./ModelPicker";
+import { StudioHome } from "./StudioHome";
 import { Composer, LocalPhoto } from "./Composer";
+import { PlanCard, planChanges, type PlanAction } from "./PlanCard";
 import { Exchange, PreviewPane, Progress, type Preview } from "./Artifacts";
 import { Sidebar, Library, SearchDialog, DeleteThread, Guide, type Modal } from "./Sidebar";
 import "./studio.css";
 import "./references.css";
+import "./home.css";
 import { MemoryProvider, MemoryPanel, MemoryStatus, useMemory } from "./DesignMemory";
 
 const isNarrow = () => matchMedia("(max-width:800px)").matches;
@@ -45,11 +48,14 @@ function App() {
   const [selection, setSelection] = useState<ModelSelection | null>(null);
   function select(value: ModelSelection) {
     setSelection(value);
+    if (!canEnhance(catalog, value)) write((d) => ({ ...d, enhanced: false }));
     localStorage.setItem(selectionKey, JSON.stringify(value));
   }
   const [threads, list] = useState<Thread[]>([]);
   const [conversation, display] = useState<Conversation | null>(null);
   const [draft, write] = useState<Draft>(blank);
+  const [edited, editPlan] = useState<DesignDraft | null>(null);
+  const [saving, savePlan] = useState("");
   const [pending, queue] = useState<Draft | null>(null);
   // 仅在当前页面保留最近一次未完成提交的原图。不写浏览器存储，不自动重发。
   const [retryFile, keepFile] = useState<(Draft & { runId: string }) | null>(null);
@@ -76,7 +82,11 @@ function App() {
   }, [last?.run?.id, last?.run?.state]);
   const activeRun = last?.run?.state === "running" ? last.run : undefined;
   const running = !!activeRun || unfinished(last?.job || null);
-  const busy = !!pending || running;
+  const busy = !!pending || running || !!saving;
+  const plans =
+    conversation?.turns.flatMap((t) => (t.draft && !t.draft.task ? [t.draft] : [])) ?? [];
+  const activePlan =
+    plans.find((p) => p.id === edited?.id) ?? (last?.job ? undefined : plans.at(-1));
   const background = threads.some((t) => t.running && t.id !== conversation?.id);
   const versions = new Map(
     conversation?.turns.flatMap((t) =>
@@ -127,6 +137,8 @@ function App() {
     warn("");
     inspect(null);
     write(blank);
+    editPlan(null);
+    savePlan("");
     queue(null);
     keepFile(null);
     scrollable(false);
@@ -193,8 +205,10 @@ function App() {
     }
     if (
       files.some((f) => f.size > 16777216) ||
-      extraRoles.reduce((sum, key) => sum + (next[key]?.size || 0), (next.image?.size || 0) + (next.master?.size || 0)) >
-        33554432
+      extraRoles.reduce(
+        (sum, key) => sum + (next[key]?.size || 0),
+        (next.image?.size || 0) + (next.master?.size || 0),
+      ) > 33554432
     ) {
       warn("单张图片最多 16 MB，合计最多 32 MB。");
       return;
@@ -226,6 +240,8 @@ function App() {
       back: original.back,
       viewSet: original.viewSet,
       style: original.style,
+      enhanced: original.enhanced,
+      creation: original.creation,
     });
     if (turn.attached && !image) {
       warn("已恢复需求，请重新选择商品底图后发送。");
@@ -272,8 +288,64 @@ function App() {
       warn(errorMessage(e));
     }
   }
+  async function actOnPlan(plan: DesignDraft, action: PlanAction) {
+    if (!conversation || busy) return;
+    const key = ++serial.current;
+    const thread = conversation.id;
+    const path = "drafts/" + plan.id;
+    savePlan(plan.id);
+    warn("");
+    let item = conversation;
+    let version = plan.version;
+    const request = (method: string, extra = {}) =>
+      api<Conversation>(path + (method === "POST" ? "/confirm" : ""), {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ thread, version, ...extra }),
+      });
+    try {
+      if (edited?.id === plan.id && edited.version !== plan.version) {
+        throw new ApiError("方案已更新，请查看最新内容后再修改。", 409);
+      }
+      const changes = edited?.id === plan.id ? planChanges(plan, edited) : null;
+      if (changes && action !== "cancel") {
+        item = await request("PATCH", changes);
+        if (serial.current !== key) return;
+        const saved = item.turns.find((t) => t.draft?.id === plan.id)?.draft;
+        if (!saved) throw new Error("方案已失效，请重新打开对话。");
+        version = saved.version;
+        display(item);
+        editPlan(null);
+      }
+      if (action === "message") item = await request("PATCH", { message: draft.text.trim() });
+      if (action === "cancel") item = await request("DELETE");
+      if (action === "confirm") item = await request("POST");
+      if (key !== serial.current) return;
+      if (action === "message") write(blank);
+      editPlan(null);
+      display(item);
+      if (action === "confirm") requestAnimationFrame(bottom);
+      void refresh();
+    } catch (e) {
+      if (key !== serial.current) return;
+      warn(errorMessage(e));
+      if (e instanceof TypeError || (e instanceof ApiError && [404, 409].includes(e.status))) {
+        // 确认响应丢失时只读取服务端状态，不自动重复付费请求。
+        const fresh = await api<Conversation>("threads/" + thread).catch(() => null);
+        if (key === serial.current && fresh) {
+          display(fresh);
+          editPlan(null);
+        }
+      }
+    } finally {
+      if (key === serial.current) savePlan("");
+    }
+  }
   async function send() {
     if (busy || !selection) return;
+    if (activePlan && !draft.image && draft.text.trim()) {
+      return actOnPlan(activePlan, "message");
+    }
     const key = ++serial.current;
     const text = draft.text.trim();
     if (!text && !draft.image) return;
@@ -289,6 +361,13 @@ function App() {
       if (draft.image && file) form.set(role, file);
     }
     if (draft.image && draft.style) form.set("style", draft.style);
+    if (draft.image) {
+      form.set("creation_mode", draft.creation ?? "preview");
+      form.set(
+        "planning_mode",
+        draft.enhanced && canEnhance(catalog, selection) ? "online" : "local",
+      );
+    }
     form.set("chat_model_id", selection.chat_model_id);
     form.set("image_model_id", selection.image_model_id);
     form.set("search_mode", selection.search_mode);
@@ -500,6 +579,7 @@ function App() {
     <Composer
       {...{
         draft,
+        editing: activePlan?.product,
         setDraft: write,
         catalog,
         selection,
@@ -569,11 +649,18 @@ function App() {
                 <SquarePen />
               </button>
             )}
-            {!home && <strong className="topic">{title}</strong>}
+            {home ? (
+              <strong className="studio-topic">
+                {side ? <LayoutGrid /> : <img src="/mark.svg" alt="" />}
+                {side ? "创作工作台" : "智绘"}
+              </strong>
+            ) : (
+              <strong className="topic">{title}</strong>
+            )}
           </div>
           <div className="inline">
             <MemoryStatus compact={!side} open={() => show("memory")} />
-            {conversation && (
+            {(conversation || (home && !side)) && (
               <button
                 className="icon"
                 aria-label="打开作品库"
@@ -586,29 +673,14 @@ function App() {
           </div>
         </header>
         {home ? (
-          <section className="welcome">
-            <Aurora />
-            <div className="center">
-              <img className="emblem" src="/mark.svg" alt="" />
-              <h1>今天想创作什么？</h1>
-              <p>发一张商品底图，墨片自动配文、构图，做成四张展示图。</p>
-              {composer}
-              <div className="ideas">
-                <button onClick={example}>
-                  <img src="/api/jobs/demo/files/white-small.jpg" alt="" />
-                  试用耳机示例
-                </button>
-                <button onClick={() => suggest("能推荐一套适合我商品的拍摄风格和构图方案吗？")}>
-                  <Lightbulb />
-                  构思套图方案
-                </button>
-                <button onClick={() => suggest("帮我想几个适合商品海报的标题")}>
-                  <Feather />
-                  找文案灵感
-                </button>
-              </div>
-            </div>
-          </section>
+          <StudioHome
+            hasProduct={!!draft.image}
+            upload={() => fileRef.current?.click()}
+            example={example}
+            suggest={suggest}
+          >
+            {composer}
+          </StudioHome>
         ) : (
           <>
             <div
@@ -624,6 +696,21 @@ function App() {
                   <Exchange
                     key={t.seq}
                     turn={t}
+                    planCard={
+                      t.draft && (
+                        <PlanCard
+                          original={t.draft}
+                          value={edited?.id === t.draft.id ? edited : t.draft}
+                          change={(value) => {
+                            editPlan(planChanges(t.draft!, value) ? value : null);
+                            warn("");
+                          }}
+                          act={(action) => void actOnPlan(t.draft!, action)}
+                          busy={busy || (!!edited && edited.id !== t.draft.id)}
+                          saving={saving === t.draft.id}
+                        />
+                      )
+                    }
                     referenced={t.reference && versions.get(t.reference.id)}
                     last={t === last && !pending}
                     preview={inspect}
@@ -644,7 +731,7 @@ function App() {
                     </div>
                     <div className="author">
                       <img src="/mark.svg" alt="" />
-                      墨片
+                      智绘 Agent
                     </div>
                     <Progress />
                   </div>

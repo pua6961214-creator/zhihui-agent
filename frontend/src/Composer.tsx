@@ -1,16 +1,30 @@
 import { useEffect, useState, type RefObject } from "react";
-import { ArrowUp, Plus, X, LoaderCircle } from "lucide-react";
+import { ArrowUp, Plus, X, LoaderCircle, PanelsTopLeft, Zap } from "lucide-react";
 import { styles, roleNames, extraRoles, type ExtraRole, type Draft, type Style } from "./api";
-import { ModelPicker, type PickerProps } from "./ModelPicker";
+import { canEnhance, ModelPicker, type PickerProps } from "./ModelPicker";
 
-export function LocalPhoto({ image, onSize }: { image: File; onSize?: (w: number, h: number) => void }) {
+export function LocalPhoto({
+  image,
+  onSize,
+}: {
+  image: File;
+  onSize?: (w: number, h: number) => void;
+}) {
   const [src, url] = useState("");
   useEffect(() => {
     const path = URL.createObjectURL(image);
     url(path);
     return () => URL.revokeObjectURL(path);
   }, [image]);
-  return src ? <img src={src} alt={image.name} onLoad={({ currentTarget }) => onSize?.(currentTarget.naturalWidth, currentTarget.naturalHeight)} /> : null;
+  return src ? (
+    <img
+      src={src}
+      alt={image.name}
+      onLoad={({ currentTarget }) =>
+        onSize?.(currentTarget.naturalWidth, currentTarget.naturalHeight)
+      }
+    />
+  ) : null;
 }
 export function Composer({
   draft,
@@ -25,6 +39,7 @@ export function Composer({
   busy,
   home,
   error,
+  editing,
 }: {
   draft: Draft;
   setDraft: (d: Draft) => void;
@@ -35,6 +50,7 @@ export function Composer({
   busy: boolean;
   home: boolean;
   error: string;
+  editing?: string;
 } & PickerProps) {
   useEffect(() => {
     const el = focusRef.current;
@@ -44,18 +60,20 @@ export function Composer({
   }, [draft.text, focusRef]);
   const [size, setSize] = useState<{ file: File; w: number; h: number }>();
   const canSend = !!(draft.text.trim() || draft.image) && !busy && !!selection;
-  const offline =
-    selection?.chat_model_id === "local" &&
-    selection.image_model_id === "local" &&
-    (["off", "local"].includes(selection.search_mode) ||
-      !catalog?.search_modes.some((m) => m.id === "web"));
+  const editingPlan = editing && !draft.image;
+  const instant = draft.creation === "instant";
+  const cloudImage = selection && selection.image_model_id !== "local";
+  const offline = !canEnhance(catalog, selection);
   return (
     <div className="compose-stack">
       <div className="composer">
         {draft.image && (
           <div className="upload-row">
             <div className="attachment">
-              <LocalPhoto image={draft.image} onSize={(w, h) => setSize({ file: draft.image!, w, h })} />
+              <LocalPhoto
+                image={draft.image}
+                onSize={(w, h) => setSize({ file: draft.image!, w, h })}
+              />
               <button
                 className="clear icon"
                 onClick={() => setDraft({ text: draft.text, image: null })}
@@ -65,29 +83,47 @@ export function Composer({
               </button>
             </div>
             <div className="upload-status">
-              <strong>
-                {draft.text.trim() ? "已添加商品底图" : "直接发送，自动设计四张商品图"}
-              </strong>
-              {size?.file === draft.image && size && Math.max(size.w, size.h) < 1200 && !draft.viewSet && (
-                <small role="status" style={{ color: "#975213" }}>
-                  仅 {size.w} × {size.h} px，放大后可能模糊。
-                  {draft.master ? (
-                    <>已选 {draft.master.name}，核对通过后使用原片。
-                      <button type="button" disabled={busy} onClick={() => setDraft({ ...draft, master: undefined })}>移除原片</button>
-                    </>
-                  ) : (
-                    <label style={{ color: "#354dd7", cursor: "pointer" }}>
-                      补充同一照片的高清原片
-                      <input type="file" hidden disabled={busy} accept="image/png,image/jpeg,image/webp" onChange={(e) => {
-                        if (e.target.files?.[0]) choose(e.target.files[0], "master");
-                        e.target.value = "";
-                      }} />
-                    </label>
-                  )}
-                </small>
-              )}
+              <strong>{instant ? "发送后直接制作四张图" : "先看四图方案，确认后再制作"}</strong>
+              {size?.file === draft.image &&
+                size &&
+                Math.max(size.w, size.h) < 1200 &&
+                !draft.viewSet && (
+                  <small role="status" style={{ color: "#975213" }}>
+                    仅 {size.w} × {size.h} px，放大后可能模糊。
+                    {draft.master ? (
+                      <>
+                        已选 {draft.master.name}，核对通过后使用原片。
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => setDraft({ ...draft, master: undefined })}
+                        >
+                          移除原片
+                        </button>
+                      </>
+                    ) : (
+                      <label style={{ color: "#354dd7", cursor: "pointer" }}>
+                        补充同一照片的高清原片
+                        <input
+                          type="file"
+                          hidden
+                          disabled={busy}
+                          accept="image/png,image/jpeg,image/webp"
+                          onChange={(e) => {
+                            if (e.target.files?.[0]) choose(e.target.files[0], "master");
+                            e.target.value = "";
+                          }}
+                        />
+                      </label>
+                    )}
+                  </small>
+                )}
               <small>
-                {offline ? "仅在本地处理" : "所选服务可能接收对话、底图和含附图的成品缩略图"}
+                {draft.enhanced && !offline
+                  ? "在线策划可能发送对话、底图或缩略图，按所选服务计费。"
+                  : cloudImage
+                    ? "本地策划。正式出图时可能上传底图和参考图并产生费用。"
+                    : "本地策划与合成，商品图留在本机。"}
               </small>
             </div>
           </div>
@@ -168,8 +204,8 @@ export function Composer({
           </div>
         )}
         {draft.image && (
-          <div className="poster-tones" role="group" aria-label="主海报色调">
-            <span>主海报</span>
+          <div className="poster-tones" role="group" aria-label="整套色调">
+            <span>整套风格</span>
             {([undefined, "warm", "garden", "cool"] as const).map((style: Style | undefined) => (
               <button
                 type="button"
@@ -184,17 +220,54 @@ export function Composer({
             ))}
           </div>
         )}
+        {draft.image && (
+          <div className="creation-choices">
+            <div role="group" aria-label="出图方式">
+              <button
+                type="button"
+                aria-pressed={!instant}
+                disabled={busy}
+                onClick={() => setDraft({ ...draft, creation: "preview" })}
+              >
+                <PanelsTopLeft />
+                先看方案
+              </button>
+              <button
+                type="button"
+                aria-pressed={instant}
+                disabled={busy}
+                onClick={() => setDraft({ ...draft, creation: "instant" })}
+              >
+                <Zap />
+                一键出图
+              </button>
+            </div>
+            <label
+              title={offline ? "请先选择在线模型或联网检索" : "使用所选模型和检索方式辅助策划"}
+            >
+              <input
+                type="checkbox"
+                checked={!!draft.enhanced && !offline}
+                disabled={busy || offline}
+                onChange={(event) => setDraft({ ...draft, enhanced: event.target.checked })}
+              />
+              在线增强
+            </label>
+          </div>
+        )}
         <textarea
           ref={focusRef}
           aria-label="消息"
           rows={1}
-          maxLength={2000}
+          maxLength={editingPlan ? 500 : 2000}
           placeholder={
             draft.image
               ? "可留空，或补充品名、卖点…"
-              : home
-                ? "拖入商品底图，或先说说你的想法…"
-                : "继续描述想法，或告诉我哪里需要调整…"
+              : editingPlan
+                ? "例如，整套换成暖调，细节图去掉文字…"
+                : home
+                  ? "拖入商品底图，或先说说你的想法…"
+                  : "继续描述想法，或告诉我哪里需要调整…"
           }
           value={draft.text}
           onChange={(e) => setDraft({ ...draft, text: e.target.value })}
@@ -236,7 +309,11 @@ export function Composer({
             <Plus />
           </button>
           <span className="rule" />
-          <ModelPicker {...{ catalog, selection, select, busy }} />
+          {editingPlan ? (
+            <span className="draft-context">正在调整 · {editing}</span>
+          ) : (
+            <ModelPicker {...{ catalog, selection, select, busy }} />
+          )}
           <button
             className="icon send"
             disabled={!canSend}

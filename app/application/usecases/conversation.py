@@ -1,6 +1,5 @@
 """自然语言入口与受约束的工具分派。每次出图生成一个独立版本。"""
 
-import asyncio
 import hashlib
 import logging
 import re
@@ -219,25 +218,51 @@ class Chat:
         self.inflight = set()
 
     def start(
-        self, thread, text, image, style, route, search, background, extras=None, memory_owner=""
+        self,
+        thread,
+        text,
+        image,
+        style,
+        route,
+        search,
+        background,
+        extras=None,
+        memory_owner="",
+        *,
+        options=None,
     ):
         continuing = bool(thread)
         thread = thread or uuid.uuid4().hex
+        confirming = options and options.draft
         with self.guard:
+            # 短暂持锁到确认版本与任务一起写入，避免并发重发看到“忙”却查不到任务。
+            if confirming and self.studio.drafts.submitted(thread, options):
+                return thread, None
             if thread in self.inflight:
                 raise StudioError("请等待这一轮完成。")
-            if not self.studio.slots.acquire(False):
-                raise StudioError("任务队列已满，请稍后重试。")
-            self.inflight.add(thread)
-        try:
             turns = self.log.read(thread)
             if continuing and not turns:
                 raise StudioError("该对话已删除，请新建对话。")
             trace = RunTrace(self.log.journal)
-            turn = ProductTurn(self.studio, trace, turns, text, image, style, route, search)
+            turn = ProductTurn(
+                self.studio, trace, turns, text, image, style, route, search, options=options
+            )
             turn.memory_owner = memory_owner
             turn.extras = extras or {}
-            if background:
+            if not self.studio.slots.acquire(False):
+                raise StudioError("任务队列已满，请稍后重试。")
+            try:
+                if confirming and self.studio.drafts.start(
+                    thread, options, trace, text, turn.model
+                ):
+                    self.studio.slots.release()
+                    return thread, None
+                self.inflight.add(thread)
+            except BaseException:
+                self.studio.slots.release()
+                raise
+        try:
+            if background and not confirming:
                 trace.seq = self.log.add(
                     thread, text, "", turn.model, image is not None, Direction(), None, image=image
                 )
@@ -269,12 +294,13 @@ class Chat:
 
     def _execute(self, thread, turn, span):
         trace = turn.trace
+        turn.thread = thread
         try:
             parent = self.studio.store.workdir(trace.id) if turn.queued else None
             with TemporaryDirectory(prefix="mopian-", dir=parent) as temp:
                 turn.folder = Path(temp)
-                d = asyncio.run(run_agent(turn))
-                if d.action == "answer" and turn.image is not None:
+                d = run_agent(turn)
+                if d.action == "answer" and turn.image is not None and not trace.publish_draft:
                     if turn.study:
                         trace.report = turn.analysis_report()
                         if turn.study.samples:

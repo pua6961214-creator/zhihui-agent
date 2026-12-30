@@ -1,21 +1,22 @@
-# 墨片 Agent · 对话式商品图生成
+# 智绘 Agent · 对话式商品图生成
 
 发送一张商品底图，主 Agent 根据要求选择检索、分析和制图工具。对话里能实时看到步骤和结果。完整套图包括场景海报、白底主图、卖点展示、细节特写，均为 1600 × 1600 JPG。可单独下载透明主体 PNG，或导出四张成图和设计方案 JSON。示例见[耳机商品图与验收记录](docs/model-verification.md)。
 
 [快速启动](#快速启动) · [系统架构](#系统架构) · [评测与复现](#评测与复现) · [模型配置](#在-fastapi-后端配置模型) · [开发](#开发) · [数据与边界](#数据与边界)
 
-详见[容器部署与验证](docs/deployment.md)。以下是原生开发与可选功能说明。文中的历史基线与 Git 标签仅供参考，原始私有语料和开发仓库历史不参与公开复现。
+详见[容器部署与验证](docs/deployment.md)。需要在 Python 代码里打断点时，请参阅[原生调试](#原生调试)。文中的历史基线与 Git 标签仅供参考，原始私有语料和开发仓库历史不参与公开复现。
 
 ## 快速启动
 
-在仓库根目录准备 Python 3.12、uv、Node.js 22、npm 和 Redis 7.2+。首次安装依赖需要网络。默认单机路径可用本地合成，无须填写模型凭据或配置 MySQL。
+在项目根目录执行以下命令，Docker Compose 会构建前后端，并启动工作台、MySQL 和 Redis。
 
 ```bash
-# 如果 PATH 与项目缓存里均没有 redis-server，先运行 bash scripts/install_redis.sh
-STUDIO_SHOPPING=0 STUDIO_AUTO_CLEAN=0 ./scripts/start.sh
+docker compose up --build -d --wait --wait-timeout 1800
 ```
 
-访问 [本地对话页](http://127.0.0.1:8126)，选择本地助手、本地合成和关闭检索，点「试用耳机示例」发送。首次体验不依赖私有图库。已有配置的机器请确认使用本地选项。需要检索时再按[建库说明](docs/visual-library.md)导入素材。默认进程包括 FastAPI、私有 Redis 和两个独立 Worker，可在[队列状态页](http://127.0.0.1:8126/api/queue)检查。按 Ctrl+C 停止。
+在 Windows 上已配置 WSL 发行版 `MopianAgent` 时，可直接双击 [启动商品图工作台.cmd](启动商品图工作台.cmd)。在 macOS 上先启动 Docker，再双击 [启动商品图工作台.command](启动商品图工作台.command)。在 PyCharm 运行「智绘 Agent 工作台」或 [scripts/run_local.py](scripts/run_local.py) 会重新构建 Docker 镜像，修改源码后用这个入口即可。
+
+打开 [工作台](http://127.0.0.1:18136/)，选择本地助手、本地合成和关闭检索，点「试用耳机示例」发送。首次体验不依赖私有图库。可在[队列状态页](http://127.0.0.1:18136/api/queue)检查 Redis 连接和两个 Worker 的在线状态。Windows 上的启停和状态命令见 [README](README.md#一条命令启动)。
 
 ## 系统架构
 
@@ -53,7 +54,7 @@ make performance          # 需要已建好的图库和本地模型。独立实�
 
 [P14 长对话与素材上下文](docs/p14.md) · 动态 Token 预算、滚动摘要、约束保护、历史语义召回与本地素材重建。
 
-[P13 独立 AgentScope 角色](docs/p13.md) · 五套提示词、独立上下文、受控 ReAct 循环、远程决策额度和同批配对回归。
+[P13 五角色历史实验](docs/p13.md) · 五套提示词、独立上下文、受控 ReAct 循环、远程决策额度和同批配对回归。
 
 [P12 多 Agent 调度与回归](docs/p12.md) · 主 Agent 按任务分派五个角色，隔离上下文、工具权限和预算，支持断点恢复。
 
@@ -80,7 +81,7 @@ make performance          # 需要已建好的图库和本地模型。独立实�
 
 第十三阶段支持在对话中展开本轮用量，核对模型请求、Token、费用估算和 Trace ID。本机默认保留脱敏追踪，远程导出默认关闭。可选接入独立的 Langfuse 项目或 OTLP 接收端，详见[执行治理、计价与追踪报告](docs/execution-tracing.md)。
 
-**只传一张商品图即可发送。** 墨片会尝试识别包装上的品名和短句，再按商品轮廓安排主图、卖点和特写。识别不准时可以补一句商品名。第十二阶段支持分层摆盘和随场景变化的器皿光照。在「查看选图依据」中可核对实拍来源、道具、主光方向和候选评分。[查看摆盘与光照说明](docs/design-harness.md#第十二阶段分层摆盘与光照)。
+**只传一张商品图即可发送。** 智绘会尝试识别包装上的品名和短句，再按商品轮廓安排主图、卖点和特写。识别不准时可以补一句商品名。第十二阶段支持分层摆盘和随场景变化的器皿光照。在「查看选图依据」中可核对实拍来源、道具、主光方向和候选评分。[查看摆盘与光照说明](docs/design-harness.md#第十二阶段分层摆盘与光照)。
 
 第十阶段支持同款侧面和背面照片。先传商品正面，再点选对应视角即可。系统根据实物轮廓、文案和附图搜索排版，按商品比例安排布光、焦距和台面。可在「查看选图依据」核对取景与布光，或在作品预览选择「复用主体和视角」。[查看摄影和视角管理说明](docs/design-harness.md#第十阶段摄影与多视角排版)。
 
@@ -102,20 +103,41 @@ make performance          # 需要已建好的图库和本地模型。独立实�
 
 </details>
 
-## 在这台 Mac 上运行
+## 原生调试
 
-双击 [启动商品图工作台.command](启动商品图工作台.command)，等待打开 [本地对话页](http://127.0.0.1:8126)。脚本会检查依赖、按需编译本地 Vision 工具和前端。首次编译可能需要一分钟。保持服务所在的终端运行，按 Ctrl+C 停止。也可以在终端运行以下命令。
+源码调试使用 [8126 端口](http://127.0.0.1:8126/) 和项目的 `runtime` 目录。Docker 工作台使用 18136 端口和独立数据卷。两种调试方式任选其一，按 Ctrl+C 停止。
+
+**在 PyCharm 中打断点**。使用项目虚拟环境，给 [scripts/run_local.py](scripts/run_local.py) 添加 `--debug-local` 参数并选择调试。也可在项目根目录执行以下命令。该模式使用进程内队列，无需独立 Redis。首次运行前请安装 Python 依赖并构建前端，命令见[开发](#开发)。
 
 ```bash
-# 在仓库根目录运行
+python scripts/run_local.py --debug-local
+```
+
+**在 macOS 或 Linux 中调试多进程任务**。准备 Python 3.12、uv、Node.js 22、npm 和 Redis 7.2+。启动脚本会检查依赖、按需编译本地 Vision 工具和前端。需要检索时，可按[建库说明](docs/visual-library.md)导入素材。
+
+```bash
+# 如果 PATH 与项目缓存里均没有 redis-server，先运行 bash scripts/install_redis.sh
 ./scripts/start.sh
 ```
 
-这里使用独立的 Python 虚拟环境、前端依赖、数据库和缓存，默认独立运行。可在后端明确启用 Globex 的只读模型连接。新机器需要 uv、Python 3.12、Node.js 22 与 npm，首次安装需要网络。macOS 14 及以上搭配 Xcode Command Line Tools 可用 Apple Vision 前景分离。其他环境可用透明 PNG 或纯色底图，并通过 STUDIO_FONT 指定中文字体。
+首次安装依赖需要网络。要关闭第三方商品检索和启动时的自动清理，可改用 `STUDIO_SHOPPING=0 STUDIO_AUTO_CLEAN=0 ./scripts/start.sh`。可在后端明确启用 Globex 的只读模型连接。macOS 14 及以上搭配 Xcode Command Line Tools 可用 Apple Vision 前景分离。其他环境可通过 `STUDIO_FONT` 指定中文字体。
 
-默认启动器同时管理 FastAPI、两个独立 Worker 和专用 Redis。可用 `STUDIO_QUEUE_WORKERS` 调整并发。新机器首次运行前可执行 `bash scripts/install_redis.sh` 在项目缓存内构建 Redis，或使用已有的 Redis 7.2+。打开 [队列状态](http://127.0.0.1:8126/api/queue) 查看连接和在线 Worker 数。配置、重试和恢复流程见[异步任务队列](docs/stream-queue.md)。
+主图优先沿用已有透明通道，其次使用可用的 Apple Vision 或纯色背景分离。若背景颜色不均匀，已安装 SAM 2.1 Tiny 的环境（含 `full` 模型包）会自动尝试本地抠图，无需额外密钥。请将单件商品放在画面中间，四周留出空隙。识别步骤会标明「SAM 2.1 自动抠图」。请检查边缘、孔洞和配件。若无法确认主体，请换用纯色背景或透明 PNG。侧面、背面和散装附图仍需纯色底或透明图。
+
+`scripts/start.sh` 通过 `app.launch` 管理 FastAPI、两个独立 Worker 和专用 Redis。可用 `STUDIO_QUEUE_WORKERS` 调整并发。打开 [队列状态](http://127.0.0.1:8126/api/queue) 查看连接和在线 Worker 数。配置、重试和恢复流程见[异步任务队列](docs/stream-queue.md)。
 
 ## 在对话中创作
+
+### 先看方案或一键制作
+
+上传后默认选中「先看方案」。先得到四张分镜示意，确认前不会生成正式图片。选「一键出图」会自动完成策划、制作和质检。两种方式都默认在本地策划，只有勾选「在线增强」才会使用所选在线能力。在线服务可能接收对话、底图或缩略图并计费。选择在线生图只决定正式制作时的服务。
+
+1. 在方案卡上选整套风格。点选三张宣传图中的一张，可改主标题（最多 16 字）、副标题（最多 36 字）、文字显隐和主体位置。白底主图保持居中、无字。
+2. 可以先把卖点图标题改为「随手拎起」、主体设为靠左，再输入「整套换成暖调，细节图去掉文字」。发送时先保存卡片的修改。对话只改指定内容，指令不清楚时请补全图名。
+3. 选择「确认出图」或「保存并确认出图」。系统会保护确认的文案、风格和指定位置，允许自动调整排版。遇到无法解决的遮挡或存疑文案，按卡片上的提示修改并重新确认。已生成的背景可以复用，换风格可能需要重新生成。
+4. 点击「保存修改」后，关闭页面也能从左侧「待确认」对话继续。默认保留 7 天，按有效修改或质检退回时间重新计算。查看不会续期。取消、过期或删除对话会清理相应临时素材，已完成作品仍可下载。
+
+### 上传和查看作品
 
 1. 首页点「试用耳机示例」会填好示例和提示词，确认后按 Enter 发送。也可以点「＋」、拖入或粘贴自己的商品图。Shift + Enter 换行。
 2. 可以只发图片，或先说「商品名是随行杯，卖点是弧形手柄、柔和配色，做一套暖调影棚商品图」，下一条再附图。上传首张底图时会沿用前面最多六轮的风格和文案要求。商品名限 24 字，卖点限 100 字，多个短语用顿号分隔。
@@ -145,7 +167,7 @@ make performance          # 需要已建好的图库和本地模型。独立实�
 
 ## 主 Agent 怎样处理一条消息
 
-主 Agent 通过 [Supervisor](app/application/agents/supervisor.py) 调用商品分析、竞品检索、营销文案、视觉设计和质量评审五个子 Agent。每个角色都是独立的 AgentScope Agent，使用自己的系统提示词、工具集和短期记录。Supervisor 通过注册的委派工具分配任务，角色在本轮允许的范围内观察、选择动作并核对结果。查看作品、只做识别、关闭检索时会跳过无关角色。
+[LangGraph 工作流](app/application/agents/graph.py) 根据上一步的真实结果选择下一个节点。[Supervisor](app/application/agents/supervisor.py) 控制商品分析、竞品检索、营销文案、视觉设计和质量评审五个角色的权限与预算。每个角色有独立的提示词、LangChain 工具集和短期记录。查看作品、只做识别或关闭检索时会跳过无关步骤。
 
 `STUDIO_AGENT_DECISIONS` 默认为 0，角色在本地决策。设为 1 至 5 后，支持工具调用的远程对话模型可参与关键选择，每个角色每轮最多一次，合计不超过设置值，可能产生对话费用。这些调用与主 Agent、视觉分析和生图共用总预算。角色决策仅接收结构化摘要。可在「已完成 → 主 Agent 调度」查看决策来源与每步结果。详细约束见 [P13](docs/p13.md)。
 
@@ -157,9 +179,9 @@ make performance          # 需要已建好的图库和本地模型。独立实�
 
 | 随底图发送的要求 | 预期操作 |
 | --- | --- |
-| 给这款随行杯找同类商品，参考它们的构图做一套图 | 识别 → 检索 → 有候选图时分析 → 制作四张图 |
+| 给这款随行杯找同类商品，参考它们的构图做一套图 | 识别 → 检索 → 有候选图时分析 → 策划 → 确认或一键制作 |
 | 商品名是随行杯，只分析同类参考图，先别出图 | 显示分析报告和可用的参考缩略图，跳过生图。稍后要制图请再次附上底图 |
-| 不要搜索，直接做一套暖调影棚图 | 识别 → 生成，跳过检索和参考图分析 |
+| 不要搜索，直接做一套暖调影棚图 | 跳过检索和参考图分析，仍按上传时选择的出图方式执行 |
 | 参考京东的同类主图做一套 | 仅允许已开启的京东图搜。指定来源均未启用时会提示，避免在未获参考时直接调用生图 |
 
 选择支持原生工具调用的对话模型时，主 Agent 可连续请求模型，每次选择一个工具或直接回复。一次制作可能产生多次对话费用。自定义模型需启用 `STUDIO_CHAT_NATIVE_TOOLS=1`。JSON 兼容模型只解析一次意图，由后端按规则推进。未配置对话模型时使用本地规则，仍可在「自动选择」下调用已开启的检索和生图服务。
@@ -351,7 +373,7 @@ make performance          # 需要已建好的图库和本地模型。独立实�
 
 ### 可选的 Globex 连接
 
-在墨片的 `.env` 中按需设置以下变量，修改后重启服务。仅在获得相应账号授权后启用。示例中的相对路径以墨片项目根目录为准。
+在智绘的 `.env` 中按需设置以下变量，修改后重启服务。仅在获得相应账号授权后启用。示例中的相对路径以智绘项目根目录为准。
 
 ```dotenv
 STUDIO_GLOBEX_ENV=../globex-agent-main/.env
@@ -362,7 +384,7 @@ STUDIO_SHOPPING=1
 
 - 对话使用 Globex 的 DeepSeek 官方连接，沿用 `LLM_MODEL`、`LLM_API_KEY` 与 `LLM_ENABLE_THINKING`。模型选择菜单显示公开名称。具体协议见 [DeepSeek 工具调用](https://api-docs.deepseek.com/zh-cn/guides/tool_calls/)。
 - 生图使用智谱官方向量连接的同一账号密钥，向智谱的 [GLM-Image 接口](https://docs.bigmodel.cn/cn/guide/models/image-generation/glm-image) 请求一张 1280 × 1280 场景背景。需要账号具备生图权限和可用额度。商品主体、文字、白底图、卖点图和细节图在本地处理。生成背景时不上传原照片。
-- 两个开关独立，默认为 0。墨片自有的 `STUDIO_CHAT_*` 和 `STUDIO_IMAGE_*` 地址、模型或密钥任一非空时，该组全部使用墨片配置，缺项会报错。不会向第三方网关转发 Globex 凭据。只读引用不复制密钥，原文件迁移或密钥轮换后需要同步路径并重启。
+- 两个开关独立，默认为 0。智绘自有的 `STUDIO_CHAT_*` 和 `STUDIO_IMAGE_*` 地址、模型或密钥任一非空时，该组全部使用智绘配置，缺项会报错。不会向第三方网关转发 Globex 凭据。只读引用不复制密钥，原文件迁移或密钥轮换后需要同步路径并重启。
 - 仅在本机代理将域名解析为 `198.18.0.0/16` 虚拟地址时开启 `STUDIO_MODEL_FAKE_IP=1`。仅允许代码列出的 DeepSeek 和智谱 HTTPS 接口及指定的图片下载主机。关闭代理后可恢复为 0。
 - 如需离线操作，选「本地助手 + 本地合成 + 关闭检索」。若要解除关联，将两项 Globex 开关设为 0 并重启。「自动选择」和已配置的远程模型可能产生费用。
 
@@ -392,7 +414,7 @@ STUDIO_SHOPPING=1
 
 第十八阶段按业务职责拆分了后端和六组 FastAPI 路由。开发入口见[模块地图与依赖约定](docs/architecture.md#第十八阶段模块地图)，现有启动命令、网页地址、前端参数和数据库沿用原配置。
 
-参考 Globex 的分层，通过 [AgentScope 主 Agent](app/application/agents/main_agent.py) 和[按轮注册的工具](app/application/tools/product_tools.py)处理对话，角色编排由 [Supervisor](app/application/agents/supervisor.py) 负责，套图工具由 [DesignTools](app/application/tools/design_tools.py) 执行。AgentScope 2.0.8 作为进程内依赖运行，无需额外部署服务。见 [架构与接口](docs/architecture.md)。
+通过[主 Agent](app/application/agents/main_agent.py) 和[按轮注册的 LangChain 工具](app/application/tools/product_tools.py)处理对话，角色编排由 [LangGraph](app/application/agents/graph.py) 和 [Supervisor](app/application/agents/supervisor.py) 负责，套图工具由 [DesignTools](app/application/tools/design_tools.py) 执行。无需新增服务。见[架构与接口](docs/architecture.md#方案确认与恢复)。
 
 ```bash
 export PATH="$PWD/.cache/node/bin:$HOME/.local/bin:$PATH"

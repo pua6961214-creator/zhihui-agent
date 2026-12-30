@@ -33,12 +33,14 @@ def check_goal(run, turn, name):
         run.reject("prerequisite", "没有可修改的作品。")
 
 
-def check_result(run, name, value):
+def check_result(run, name, value, *, draft=False):
     contract = CONTRACTS[name]
     valid = isinstance(value, dict) and all(type(value.get(k)) is t for k, t in contract.items())
     if valid:
         valid = all(value[k] >= 0 for k in COUNTS & contract.keys())
-    if valid and name in WRITES:
+    if valid and draft and name == "create_product_set":
+        valid = value["状态"] == "待确认" and value["张数"] == 0
+    elif valid and name in WRITES:
         valid = value["状态"] == "完成" and value["张数"] == 4
     if valid and name == "inspect_product":
         valid = all(

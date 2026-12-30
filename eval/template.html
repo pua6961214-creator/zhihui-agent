@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
-<title>墨片 · 商品套图回归评估</title>
+<title>智绘 Agent · 商品套图回归评估</title>
 <style>
 :root{color-scheme:light dark;--paper:#f5f6fa;--panel:white;--ink:#18243c;--sub:#56657b;--line:#dfe4ed;--wash:#eef2f9;--a:#8b9ab5;--b:#3851cf;--teal:#08725a;--red:#ad3e24;--lift:0 5px 30px #15214405}
 @media(prefers-color-scheme:dark){:root{--paper:#111722;--panel:#1a2231;--ink:#f4f5ff;--sub:#b6c0d8;--line:#36415a;--wash:#252f44;--a:#7889a7;--b:#a1b1ff;--teal:#63dbba;--red:#ff9e84}}
@@ -58,7 +58,7 @@ code{font:12px ui-monospace,monospace;overflow-wrap:anywhere}.foot{padding:2px 0
 </style>
 </head>
 <body>
-<header><div class="bar"><div class="logo"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 25 14 6Q16 3 18 6L29 25 16 17Z" stroke="var(--b)" stroke-width="5" fill="none" stroke-linejoin="round"/></svg>墨片 <span class="minor">/</span> Eval</div><nav><a href="#overview">总览</a><a href="#live" id="live-link" hidden>实测</a><a href="#categories">品类对比</a><a href="#samples">逐款核验</a><a href="#notes">评估口径</a></nav></div></header>
+<header><div class="bar"><div class="logo"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 25 14 6Q16 3 18 6L29 25 16 17Z" stroke="var(--b)" stroke-width="5" fill="none" stroke-linejoin="round"/></svg>智绘 <span class="minor">/</span> Eval</div><nav><a href="#overview">总览</a><a href="#live" id="live-link" hidden>实测</a><a href="#categories">品类对比</a><a href="#samples">逐款核验</a><a href="#notes">评估口径</a></nav></div></header>
 <main>
 <section id="overview"><div class="topline"><div><div class="eyebrow">COMMERCE  /  100 &nbsp; · &nbsp; LOCAL EVAL</div><h1>商品套图回归评估</h1><p class="intro" id="context"></p><div class="legend" id="legend"></div></div><div id="gate"></div></div>
 <div class="cards" id="kpis"></div>
@@ -99,13 +99,13 @@ code{font:12px ui-monospace,monospace;overflow-wrap:anywhere}.foot{padding:2px 0
 <div class="notes">
 <div><h3>样本和检索</h3><p>按品类分层、固定种子抽样。仅向工具输入原图和统一需求，不提供商品名称及正确品类。按商品、同源文件、标题别名和图像近似度排除自身及重复项。每个库独立计算前五名中同品类数 ÷ 5。品类来自商品目录，跨品类设计可能同样有用。</p></div>
 <div><h3>商品一致性</h3><p>核验底图和抠图的像素摘要，再计算原图与四张最终 JPEG 的 CLIP ViT-B/32 余弦相似度，取平均。分数越高表示图像语义越接近，无法据此保证商标、包装文字和颗粒形状准确。</p></div>
-<div><h3>商业审美</h3><p>用墨片电商广告 v1 对场景、卖点和细节成图重新打分，范围 1 至 5 分。白底图不计入。该评分器也参与选图，分数可能偏向内部偏好，仍需人工审图。</p></div>
+<div><h3>商业审美</h3><p>用智绘电商广告 v1 对场景、卖点和细节成图重新打分，范围 1 至 5 分。白底图不计入。该评分器也参与选图，分数可能偏向内部偏好，仍需人工审图。</p></div>
 <div><h3>时间与费用</h3><p id="method"></p></div>
 <div><h3>比较方法</h3><p id="method-pair">基础视觉使用本机视觉特征和版面特征。混合检索增加 CLIP 语义、品类判断和质量排序。两者调用相同的生产工具，各款每组执行一次。对商品做 2,000 次有放回配对抽样，取均值变化的 2.5% 和 97.5% 分位数。</p></div>
 <div><h3>回归检查标准</h3><p id="criteria"></p></div>
 </div>
 <details><summary>运行版本与输入指纹</summary><div id="versions"></div></details></section>
-<footer class="foot">墨片 Agent · 离线测试资料，仅用于内部评估。所有预览图都来自本次评估的冻结数据与输出。</footer>
+<footer class="foot">智绘 Agent · 离线测试资料，仅用于内部评估。所有预览图都来自本次评估的冻结数据与输出。</footer>
 </main>
 <dialog id="zoom"><div class="flex"><b id="caption"></b><button id="close">关闭 ×</button></div><img alt="放大预览" id="large"></dialog>
 <script type="application/json" id="data">__EVAL_JSON__</script>

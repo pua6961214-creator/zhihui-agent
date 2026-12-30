@@ -1,6 +1,7 @@
 """作品创建、修订和交付。"""
 
 import logging
+import shutil
 import time
 import uuid
 from contextvars import copy_context
@@ -12,6 +13,7 @@ from app.application.memory.selector import STYLES
 from app.application.retrieval.research import adapt
 from app.domain.design.models import Kind, StudioError, Style
 from app.domain.session.chat import Direction
+from app.domain.session.drafts import Draft, LayoutConflict
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +44,13 @@ def render(turn, d, proposals=None):
         if row["state"] == "failed":
             raise StudioError(row["message"])
         return
+    plan = compose_plan(turn, folder, d, proposals)
+    turn.workflow.render(
+        turn.job_id, folder, plan, d, step, turn.image, turn.text, turn.extras, recall=turn.recall
+    )
+
+
+def compose_plan(turn, folder, d, proposals):
     turn.subject.save(folder / "cutout.png", compress_level=3)
     plan = active.get().supervisor.perform(
         "draft_copy",
@@ -56,10 +65,134 @@ def render(turn, d, proposals=None):
     if turn.study:
         plan.references = turn.study
         adapt(plan)
-        turn.copy_references(folder)
-    turn.workflow.render(
-        turn.job_id, folder, plan, d, step, turn.image, turn.text, turn.extras, recall=turn.recall
+        if folder != turn.folder:
+            turn.copy_references(folder)
+    return plan
+
+
+def prepare(turn, direction, proposals, result, edits):
+    """只执行到创意分镜。此时尚未创建作品，也不会调用生图工具。"""
+    from app.application.tools.design_tools import DesignTools
+    from app.application.usecases.drafts import apply_request
+
+    if turn.recovery_note:
+        # 空回复已触发本地兜底。即使最初选了在线生图，也不再发起外部请求。
+        turn.render_route = turn.studio.registry.combine("local", "local", "off")
+        direction.scene_prompt = ""
+        if turn.trace.selection:
+            turn.trace.selection["image"] = turn.render_route.image_name
+    plan = compose_plan(turn, turn.folder, direction, proposals)
+    DesignTools(
+        turn.workflow,
+        turn.folder,
+        plan,
+        direction,
+        turn.trace.progress,
+        turn.image,
+        turn.text,
+        turn.extras,
+        turn.recall,
+        planning=True,
+    ).run()
+    draft = Draft(
+        plan=plan,
+        request=turn.text,
+        direction=direction,
+        image_id=turn.render_route.image_id,
+        image_name=turn.render_route.image_name,
+        enhanced=turn.enhanced,
+        review_mode=turn.render_route.search_mode,
     )
+    apply_request(draft, edits)
+    if turn.options.creation == "preview":
+        turn.studio.drafts.prepare(turn, draft, turn.folder)
+        result["detail"] = "四图方案已保存，确认后开始制作"
+        direction.answer = "四张图的方案已排好。可以直接改卡片，也可以告诉我想调整哪张图。"
+        return
+    produce(turn, draft, result)
+
+
+def schedule(turn, task, *args):
+    """确认和直接制作共用原有的本地并发上限。队列模式已由 Worker 限流。"""
+    queued = time.monotonic()
+
+    def execute():
+        with stage(
+            "render.execute",
+            job_id=turn.job_id,
+            queue_ms=round(1000 * (time.monotonic() - queued)),
+        ):
+            task(turn, *args)
+
+    if turn.queued:
+        execute()
+    else:
+        turn.studio.pool.submit(copy_context().run, execute).result()
+
+
+def confirm(turn):
+    """从已认领的版本继续制作，跳过识别、检索与策划。"""
+    with turn.trace.call("create_product_set", "制作已确认的四张图") as result:
+        draft = turn.studio.drafts.restore(turn, turn.folder)
+        active.get().enter("create_product_set", draft.direction)
+        schedule(turn, produce, draft, result)
+        if turn.job_id:
+            draft.direction.answer = "已按确认的方案完成四张图。可以查看大图，或下载整套作品。"
+            result["detail"] = "4 张商品图 · 1600 × 1600 px"
+        turn.final = draft.direction
+        return turn.final
+
+
+def produce(turn, draft, result):
+    """一键与确认共用制作步骤，质检通过后才发布成品。"""
+    from app.application.usecases.drafts import check_copy, protect, retain_plate, review_approval
+
+    route = turn.render_route
+    workflow = turn.studio.workflow_for(route.settings)
+    run = active.get()
+    run.supervisor.provider = workflow.agent.provider
+    store = turn.studio.store
+    key = turn.trace.id
+    folder = store.workdir(key) if turn.queued else turn.folder
+    if folder != turn.folder:
+        for item in turn.folder.iterdir():
+            if item.is_file() and item.name not in {"input.png", "mask.png"}:
+                shutil.copyfile(item, folder / item.name)
+    if turn.options.draft:
+        protect(draft)
+    plan = draft.plan.model_copy(deep=True)
+    for kind, anchor in plan.production.anchors.items():
+        getattr(plan.creative.story, kind).anchor = anchor
+    plan.brief.mode = route.mode
+    if route.mode == "model" and not draft.plate_ready:
+        plan.background = "模型生成"
+    try:
+        check_copy(plan)
+        workflow.produce(
+            folder,
+            plan,
+            draft.direction,
+            turn.trace.progress,
+            turn.image,
+            draft.request,
+            prepared=True,
+        )
+        review_approval(draft.plan, plan)
+    except LayoutConflict as exc:
+        draft.problem = str(exc)
+        retain_plate(draft, plan)
+        turn.studio.drafts.prepare(turn, draft, folder)
+        draft.direction.answer = draft.problem + " 已保留方案，请调整后重新确认。"
+        result.update(status="warning", detail=draft.problem)
+        return
+    store.create(key)
+    if not turn.queued:
+        target = store.workdir(key)
+        for item in folder.iterdir():
+            if item.is_file() and item.name not in {"input.png", "mask.png"}:
+                shutil.copyfile(item, target / item.name)
+    store.update(key, "done", 100, "套图已完成", plan)
+    turn.job_id = key
 
 
 def commit(turn, name, data, result):
@@ -100,6 +233,11 @@ def commit(turn, name, data, result):
         turn.final = d
         result["detail"] = shot.label
         return {"图片": shot.label}
+    guided = action == "create" and turn.options.creation
+    if guided:
+        from app.application.usecases.drafts import split_request
+
+        edits = split_request(turn.text, d)
     if d.target == Kind.WHITE:
         if (d.headline or d.subtitle is not None) and not d.hide_text:
             raise StudioError("白底主图保持无字，请指定其他图片。")
@@ -117,30 +255,24 @@ def commit(turn, name, data, result):
         ):
             styles = list(Style)
             d.style = styles[(styles.index(turn.plan.brief.style) + 1) % len(styles)]
-    turn.job_id = turn.trace.id if turn.queued else uuid.uuid4().hex
-    turn.studio.store.create(turn.job_id)
+    if not guided:
+        turn.job_id = turn.trace.id if turn.queued else uuid.uuid4().hex
+        turn.studio.store.create(turn.job_id)
     try:
-        queued = time.monotonic()
-
-        def scheduled():
-            with stage(
-                "render.execute",
-                job_id=turn.job_id,
-                queue_ms=round(1000 * (time.monotonic() - queued)),
-            ):
-                render(turn, d, proposals)
-
-        if turn.queued:
-            scheduled()
+        if guided:
+            schedule(turn, prepare, d, proposals, result, edits)
         else:
-            turn.studio.pool.submit(copy_context().run, scheduled).result()
+            schedule(turn, render, d, proposals)
     except Exception as exc:
         logger.warning("制图 %s 失败 %s", turn.job_id, type(exc).__name__)
-        if turn.queued:
+        if turn.queued or guided:
             raise
         msg = str(exc) if isinstance(exc, StudioError) else "图片处理失败，请检查底图或本地存储。"
         turn.studio.store.update(turn.job_id, "failed", 0, msg)
         raise StudioError(msg) from None
+    if turn.trace.publish_draft:
+        turn.final = d
+        return {"状态": "待确认", "张数": 0}
     if action == "create":
         d.answer = "已完成四张商品图。可以点开任意一张查看大图，或继续告诉我需要调整的地方。"
     else:

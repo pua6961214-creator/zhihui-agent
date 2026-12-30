@@ -28,6 +28,6 @@ COPY knowledge/ knowledge/
 COPY scripts/ scripts/
 COPY resources.json ./
 USER mopian
-RUN python -m scripts.restore_resources && python -c "import onnxruntime, agentscope, pymysql, redis"
+RUN python -m scripts.restore_resources && python -c "import onnxruntime, langchain, langgraph.graph, pymysql, redis, app.mcp_server"
 EXPOSE 8126
 CMD ["python", "-m", "app.launch", "--container"]

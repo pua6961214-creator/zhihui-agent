@@ -234,7 +234,18 @@ class PillowCompositor:
             if plan.creative and shot.kind != Kind.WHITE:
                 from app.infrastructure.rendering.edition import select_layout
 
-                bg = select_layout(folder, plan, shot, subject, judge=getattr(self, "judge", None))
+                # 一张图的所有候选和重排共享同一位置限制，不影响其他分镜。
+                prod = plan.production
+                prior = prod.locked_anchor if prod else None
+                if prod:
+                    prod.locked_anchor = prod.anchors.get(shot.kind, prior)
+                try:
+                    bg = select_layout(
+                        folder, plan, shot, subject, judge=getattr(self, "judge", None)
+                    )
+                finally:
+                    if prod:
+                        prod.locked_anchor = prior
             else:
                 bg = compose(folder, plan, shot, subject)
         elif shot.kind == Kind.WHITE:

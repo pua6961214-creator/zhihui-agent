@@ -57,7 +57,7 @@ def preview(dest, summary, items, images):
             pic = ImageOps.contain(img, (size - 10, size - 10), Image.Resampling.LANCZOS)
             canvas.paste(pic, (x + (size - pic.width) // 2, y + (size - pic.height) // 2))
 
-    text(44, 46, "墨片  /  检索回归", 23, blue, True)
+    text(44, 46, "智绘  /  检索回归", 23, blue, True)
     text(44, 109, "商品识别与 Top 5 同类率", 40, ink, True)
     for x, c, label in [(938, gray, "原 CLIP 混合检索"), (1208, blue, "多路 RRF 融合")]:
         rect(x, 99, 24, 15, c, 5)

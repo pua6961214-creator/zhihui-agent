@@ -7,7 +7,7 @@ import numpy as np
 from PIL import Image, ImageChops
 
 from app.application.evaluation.scene_quality import expected_food
-from app.application.product.masks import simple_mask
+from app.application.product.masks import SAM_METHOD, simple_mask
 from app.application.product.product_source import digest, islands
 from app.domain.design.art import Material
 from app.domain.design.models import StudioError
@@ -19,6 +19,11 @@ def flat(image):
     out = Image.new("RGB", image.size, "white")
     out.paste(image, mask=image.getchannel("A"))
     return out
+
+
+def recognition_image(profile, photo, subject):
+    """复杂背景中的屏幕和其他物品不参与商品识别与包装文字提取。"""
+    return flat(subject) if profile.method.startswith(SAM_METHOD) else photo
 
 
 def samples(photo, classifier, reader, shape):

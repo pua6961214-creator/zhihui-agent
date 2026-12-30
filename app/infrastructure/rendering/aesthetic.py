@@ -12,7 +12,7 @@ from app.infrastructure.config import ASSETS, ROOT
 from app.infrastructure.embedding.clip_model import ClipModel
 
 MODEL = "LAION Aesthetics v0.4 · ViT-B/32"
-AD_MODEL = "墨片电商广告 v1"
+AD_MODEL = "智绘电商广告 v1"
 AD_DIGEST = "2e895c663193627a230e2714780052d5bc252a1b980d2797b080d0f336e7bfc7"
 DIGEST = "dba6421aa35c4489c02b02d8d2a3ad9a495d50f85d35eef521fd551619bbb2ac"
 _lock = Lock()

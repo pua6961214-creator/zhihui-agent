@@ -3,6 +3,8 @@
 import json
 import re
 
+from langchain_core.runnables import RunnableLambda
+
 from app.application.agents.planning import plan_guided
 from app.application.harness import MAX_STEPS
 from app.application.harness.budget import BudgetExceeded
@@ -41,9 +43,12 @@ class Orchestrator:
                 ensure_ascii=False,
             )
             try:
-                decision = t.provider.choose_tool(
-                    prompt("agent"), t.history, current, self.registry.schemas(tools)
+                schemas = self.registry.schemas(tools)
+                model = RunnableLambda(
+                    lambda system: t.provider.choose_tool(system, t.history, current, schemas),
+                    name="studio_chat",
                 )
+                decision = model.invoke(prompt("agent"))
             except (MissingDecision, BudgetExceeded) as exc:
                 if not t.recover_locally(str(exc), budget=isinstance(exc, BudgetExceeded)):
                     raise

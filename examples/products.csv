@@ -1,2 +1,2 @@
 platform,product_id,sku_id,title,category,brand,source,license,approved,main_images,detail_images
-local,headphones-01,sage,鼠尾草绿头戴式耳机,头戴式耳机,,墨片项目自带的本地合成示例,项目演示,true,verified-local/white.jpg,verified-local/scene.jpg|verified-local/feature.jpg|verified-local/detail.jpg
+local,headphones-01,sage,鼠尾草绿头戴式耳机,头戴式耳机,,智绘项目自带的本地合成示例,项目演示,true,verified-local/white.jpg,verified-local/scene.jpg|verified-local/feature.jpg|verified-local/detail.jpg

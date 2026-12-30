@@ -80,11 +80,11 @@ class Remote:
         self.path, self.root, self.constructor = path, root, constructor
         self.fallback = None
 
-    def __call__(self, op, inputs, points=()):
+    def __call__(self, op, inputs, points=(), *, foreground=False):
         with stage("inference.call", operation=op) as span:
             if not self.fallback:
                 try:
-                    return self.call(op, inputs, points, span)
+                    return self.call(op, inputs, points, span, foreground=foreground)
                 except (OSError, ValueError, KeyError, struct.error):
                     log.warning("常驻推理不可用，切换进程内推理 %s", op)
                     token = LOCAL.set(True)
@@ -94,13 +94,15 @@ class Remote:
                         LOCAL.reset(token)
             span.set_attribute("mopian.fallback", True)
             if op == "sam":
+                if foreground:
+                    return self.fallback.foreground(inputs)
                 return self.fallback.segment(inputs, points)
             name = {"clip": "images", "pair": "images", "clip_text": "texts", "ocr": "read"}.get(
                 op, "encode"
             )
             return getattr(self.fallback, name)(inputs)
 
-    def call(self, op, inputs, points, span):
+    def call(self, op, inputs, points, span, *, foreground=False):
         meta = {"op": op}
         body = bytearray()
         if op in ("clip", "pair", "sam", "ocr"):
@@ -114,6 +116,8 @@ class Remote:
                 body.extend((im.convert("RGBA") if op == "sam" else rgb(im)).tobytes())
             if op == "sam":
                 meta["points"] = [(int(x), int(y)) for x, y in points]
+                if foreground:
+                    meta["foreground"] = True
         else:
             meta["texts"] = list(inputs)
         out, raw = request(self.path, meta, body)
@@ -122,6 +126,12 @@ class Remote:
         if op == "ocr":
             return out["text"]
         if op == "sam":
+            if foreground:
+                if not out["foreground"]:
+                    return None
+                if len(raw) != inputs.width * inputs.height:
+                    raise ValueError("商品掩膜尺寸不匹配")
+                return Image.frombytes("L", inputs.size, bytes(raw))
             from app.infrastructure.vision.sam2 import Instance
 
             rows = []

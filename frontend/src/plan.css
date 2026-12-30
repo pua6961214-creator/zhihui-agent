@@ -1,0 +1,456 @@
+.thread-open .thread-draft {
+  flex: none;
+  margin-left: auto;
+  padding: 2px 6px;
+  border-radius: 6px;
+  color: #3653b4;
+  background: #e5ebff;
+  font-size: 11px;
+}
+.creation-choices,
+.creation-choices > div,
+.creation-choices label,
+.plan-text-row,
+.plan-text-row label,
+.plan-heading,
+.plan-heading > span,
+.plan-actions,
+.plan-caption,
+.plan-last,
+.plan-warning,
+.plan-submitted {
+  display: flex;
+  align-items: center;
+}
+.creation-choices {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 4px 15px 0;
+  font-size: 13px;
+}
+.creation-choices > div {
+  background: #f2f4f9;
+  border-radius: 11px;
+  padding: 3px;
+}
+.creation-choices button {
+  color: #576079;
+  border-radius: 8px;
+  gap: 6px;
+  padding: 6px 12px;
+}
+.creation-choices svg,
+.plan-status svg {
+  width: 15px;
+  height: 15px;
+}
+.creation-choices button[aria-pressed="true"] {
+  font-weight: 600;
+  background: white;
+  color: #2f54d1;
+  box-shadow: 0 1px 5px #334c8f1f;
+}
+.creation-choices label,
+.plan-text-row label {
+  gap: 6px;
+  cursor: pointer;
+  color: #454e65;
+}
+.creation-choices label:has(:disabled) {
+  color: #888fa1;
+  cursor: default;
+}
+.creation-choices input,
+.plan-text-row input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+  margin: 0;
+}
+.draft-context {
+  font-size: 13px;
+  color: #536181;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.plan-card {
+  container-type: inline-size;
+  margin-top: 14px;
+  padding: clamp(13px, 2.4vw, 20px);
+  border: 1px solid #dce1ee;
+  border-radius: 19px;
+  background: #fff;
+  box-shadow: 0 4px 16px #293d7607;
+  font-size: 13px;
+  color: #202b45;
+}
+.plan-card small,
+.plan-note,
+.plan-last,
+.plan-white {
+  font-size: 12px;
+  color: #65708a;
+}
+.plan-heading {
+  gap: 10px;
+  margin-bottom: 15px;
+}
+.plan-logo {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  justify-content: center;
+  background: #eff3ff;
+  color: var(--accent);
+  border-radius: 11px;
+}
+.plan-logo svg {
+  width: 21px;
+  height: 21px;
+}
+.plan-heading > div {
+  min-width: 0;
+}
+.plan-heading h3 {
+  color: #151f38;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.plan-status,
+.plan-submitted {
+  color: #3256c5;
+  background: #eff4ff;
+  gap: 5px;
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 13px;
+  margin-left: auto;
+  white-space: nowrap;
+}
+.plan-submitted {
+  width: fit-content;
+  margin: 12px 0 0;
+  padding: 7px 12px;
+}
+.plan-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.plan-grid button {
+  display: block;
+  border: 1px solid #dce1ec;
+  border-radius: 12px;
+  padding: 4px;
+  overflow: hidden;
+}
+.plan-grid button:hover {
+  border-color: #849df8;
+}
+.plan-grid button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: #3056d8;
+  box-shadow: 0 0 0 1px var(--accent);
+  background: #f1f5ff;
+}
+.plan-caption {
+  justify-content: center;
+  gap: 3px;
+  padding: 6px 0 1px;
+}
+.plan-caption svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2.5px;
+}
+.plan-grid [aria-pressed="true"] .plan-caption {
+  font-weight: 600;
+}
+.tone-garden {
+  --paper: #f0f4e6;
+  --tint: #b1cbb7;
+  --ink-color: #193f38;
+}
+.tone-warm {
+  --paper: #fff4e3;
+  --tint: #dfa37e;
+  --ink-color: #623623;
+}
+.tone-cool {
+  --paper: #eef6fc;
+  --tint: #a6c1ce;
+  --ink-color: #163c59;
+}
+.plan-thumb {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  isolation: isolate;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 8px;
+  container-type: inline-size;
+  background: linear-gradient(135deg, var(--paper), var(--tint));
+}
+.plan-thumb::before,
+.plan-thumb::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
+}
+.plan-thumb::before {
+  inset: 0;
+  background: linear-gradient(120deg, transparent 18%, #ffffff36 18% 42%, transparent 42%);
+}
+.plan-thumb::after {
+  background: #ffffff6b;
+  inset: 80% -20% -20%;
+  transform: rotate(-7deg);
+}
+.plan-thumb.feature::before {
+  background: #ffffff52;
+  border-radius: 100%;
+  inset: 28% 25% -20% -24%;
+}
+.plan-thumb.detail::before {
+  background: linear-gradient(35deg, transparent 48%, #ffffff45 48% 56%, transparent 56%);
+}
+.plan-thumb.white {
+  background: #fff;
+}
+.plan-thumb.white::after,
+.plan-thumb.white::before {
+  display: none;
+}
+.plan-thumb img {
+  position: absolute;
+  object-fit: contain;
+  height: 78%;
+  width: 49%;
+  bottom: 8%;
+  filter: drop-shadow(2px 4px 3px #26364529);
+}
+.plan-thumb.at-left img {
+  left: 3%;
+}
+.plan-thumb.at-right img {
+  right: 3%;
+}
+.plan-thumb.at-center img {
+  width: 80%;
+  left: 10%;
+  height: 58%;
+}
+.plan-thumb.at-center.plain img {
+  height: 82%;
+  bottom: 9%;
+}
+.plan-thumb.detail img {
+  transform: scale(1.28);
+  transform-origin: top center;
+}
+.plan-thumb.detail.at-center.plain img {
+  transform-origin: 50% 32%;
+}
+.plan-copy {
+  color: var(--ink-color);
+  display: block;
+  position: absolute;
+  top: 23%;
+  left: 7%;
+  width: 41%;
+  text-align: left;
+  overflow-wrap: anywhere;
+  line-height: 1.28;
+}
+.at-left .plan-copy {
+  left: 55%;
+}
+.at-center .plan-copy {
+  width: 88%;
+  left: 6%;
+  top: 7%;
+  text-align: center;
+}
+.plan-copy b,
+.plan-copy > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  font-size: 7.6cqi;
+}
+.plan-copy > span {
+  font-size: 4.8cqi;
+  margin-top: 3cqi;
+  opacity: 0.82;
+}
+.at-center .plan-copy b,
+.at-center .plan-copy > span {
+  -webkit-line-clamp: 1;
+}
+.at-center .plan-copy > span {
+  margin-top: 2cqi;
+}
+.plan-editor {
+  margin: 16px 0 0;
+  border: none;
+  padding: 0;
+  min-width: 0;
+}
+.plan-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.plan-fields label > span {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.plan-fields select,
+.plan-fields input {
+  background: #fff;
+  width: 100%;
+  font: inherit;
+  color: var(--ink);
+  margin-top: 5px;
+  border-radius: 9px;
+  padding: 0 10px;
+  border: 1px solid #d8deeb;
+  height: 39px;
+}
+.plan-fields select:focus,
+.plan-fields input:focus {
+  border-color: #96aafb;
+  outline: 2px solid #e3e9ff;
+  outline-offset: 0;
+}
+.plan-fields :disabled {
+  background: #f6f7fa;
+  color: #798195;
+}
+.plan-text-row {
+  justify-content: space-between;
+  margin: 15px 0 8px;
+}
+.plan-text-row strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.plan-white {
+  padding: 15px 0 0;
+}
+.plan-actions {
+  flex-wrap: wrap;
+  margin-top: 10px;
+  padding-top: 13px;
+  gap: 10px;
+  border-top: 1px solid var(--line);
+}
+.plan-actions button {
+  min-height: 37px;
+  border-radius: 9px;
+  padding: 0 13px;
+  font-weight: 550;
+}
+.plan-actions .cancel-plan {
+  padding: 0;
+  color: #636d82;
+  font-weight: 400;
+}
+.plan-actions .cancel-plan:hover {
+  color: #b33838;
+}
+.plan-actions .save-plan {
+  border: 1px solid var(--line);
+}
+.plan-actions .produce-plan {
+  background: var(--accent);
+  color: white;
+}
+.plan-actions .produce-plan:hover {
+  background: #2e51ce;
+}
+.plan-actions .discard {
+  background: #bb4545;
+  color: white;
+}
+.plan-actions > :first-child {
+  margin-right: auto;
+}
+.plan-note,
+.plan-last {
+  margin-top: 12px;
+}
+.plan-last {
+  gap: 5px;
+  color: #23705d;
+  overflow-wrap: anywhere;
+}
+.plan-last svg {
+  width: 14px;
+  height: 14px;
+}
+.plan-warning {
+  background: #fff5e4;
+  color: #844411;
+  gap: 6px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  margin: 10px 0;
+}
+@container (max-width: 490px) {
+  .plan-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .plan-heading {
+    gap: 7px;
+  }
+  .plan-heading h3 {
+    font-size: 15px;
+  }
+  .plan-heading .plan-status {
+    padding: 3px 7px;
+  }
+  .plan-fields {
+    gap: 8px;
+  }
+  .plan-fields + .plan-fields,
+  .plan-text-row + .plan-fields {
+    grid-template-columns: 1fr;
+  }
+  .plan-actions {
+    gap: 6px;
+  }
+  .plan-actions button {
+    padding: 0 8px;
+  }
+  .plan-actions .cancel-plan {
+    padding: 0;
+  }
+  .plan-fields select,
+  .plan-fields input {
+    font-size: 14px;
+  }
+}
+@container (max-width: 330px) {
+  .plan-heading .plan-logo {
+    display: none;
+  }
+  .plan-actions .cancel-plan {
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .creation-choices button {
+    padding: 5px 7px;
+  }
+  .creation-choices {
+    font-size: 12px;
+    gap: 6px;
+  }
+}

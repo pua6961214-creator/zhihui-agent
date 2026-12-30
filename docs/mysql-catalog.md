@@ -1,10 +1,10 @@
-# 墨片本地商品库
+# 智绘本地商品库
 
-墨片在本机的 MySQL 8.4 实例中保存商品信息和原始图片。打开快照目录下的 `index.html` 可以离线查看，即使 MySQL 已停止也能看图。商品页链接会打开对应的外部站点。
+智绘在本机的 MySQL 8.4 实例中保存商品信息和原始图片。打开快照目录下的 `index.html` 可以离线查看，即使 MySQL 已停止也能看图。商品页链接会打开对应的外部站点。
 
 ## 启动与连接
 
-从墨片项目根目录运行。当前 Mac 已安装 MySQL 和 PyMySQL。首次在新 Mac 建库时，先执行 `brew install --skip-post-install mysql@8.4` 和 `uv sync --frozen`。
+从智绘项目根目录运行。当前 Mac 已安装 MySQL 和 PyMySQL。首次在新 Mac 建库时，先执行 `brew install --skip-post-install mysql@8.4` 和 `uv sync --frozen`。
 
 ```bash
 .venv/bin/python -m scripts.local_mysql start
@@ -86,7 +86,7 @@ ORDER BY p.id, pi.image_role, pi.sort_order;
 
 ## 从 MySQL 增量同步到 Agent 检索库
 
-下列命令只需要本机 MySQL 和墨片的 Python 环境。同步直接读取数据库中的原图字节，校验摘要，再调用本地编码器。整个过程不联网，不使用对话、生图或付费图搜接口。
+下列命令只需要本机 MySQL 和智绘的 Python 环境。同步直接读取数据库中的原图字节，校验摘要，再调用本地编码器。整个过程不联网，不使用对话、生图或付费图搜接口。
 
 ```bash
 .venv/bin/python -m scripts.sync_mysql --dry-run --limit 20

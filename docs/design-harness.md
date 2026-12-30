@@ -1,19 +1,19 @@
-# 墨片的单轮执行与设计策划
+# 智绘的单轮执行与设计策划
 
 ## 第一阶段
 
-借鉴 Globex 中主 Agent、Harness、提示词加载器和模型预算的职责划分。运行时只使用墨片自己的代码、配置与知识文件。
+借鉴 Globex 中主 Agent、Harness、提示词加载器和模型预算的职责划分。运行时只使用智绘自己的代码、配置与知识文件。
 
 | 模块 | 责任 |
 | --- | --- |
-| [主 Agent](../app/application/agents/main_agent.py) | 将业务决策转换为 AgentScope 消息，检查工具是否返回 |
+| [主 Agent](../app/application/agents/main_agent.py) | 由 LangGraph 选择角色，检查 LangChain 工具的执行回执 |
 | [编排器](../app/application/agents/orchestrator.py) | 优先处理底图和自动检索策略，协调函数调用、兼容 JSON 和离线路径 |
 | [工具](../app/application/tools/product_tools.py) | 重新校验本轮可用集合、入参和来源。批量检索先整批验证，再逐项执行 |
 | [Harness](../app/application/harness/__init__.py) | 每轮最多 8 步，拒绝重复请求和交付后的追加操作。检索有新进展时允许再次分析 |
 | [请求预算](../app/application/harness/budget.py) | 发送前持锁预留，收到有效用量后结算。网络请求期间不占用锁 |
 | [提示词注册表](../app/application/prompts/registry.py) | 加载 [14 组提示词](../configs/prompts.toml)，核对名称、版本、参数，生成版本指纹 |
 
-每条消息或独立制图任务创建独立账本。AgentScope 工具显式绑定本轮上下文，跨渲染线程复制上下文。直接生成入口复用工具校验和同一账本。修改作品开启新一轮，纯文案重排复用原布局。旧方案缺少新增字段时仍可读取。
+每条消息或独立制图任务创建独立账本。LangChain 工具显式绑定本轮上下文，跨渲染线程复制上下文。直接生成入口复用工具校验和同一账本。修改作品开启新一轮，纯文案重排复用原布局。旧方案缺少新增字段时仍可读取。
 
 ### 在后端设置预算
 
@@ -61,7 +61,7 @@ npm --prefix frontend run build
 
 ## 第四阶段　任务规划与修复
 
-主 Agent 通过 AgentScope 的 `create_product_set` 提交一次制作请求，`strategy` 允许 auto、studio、graphic 或 editorial。显式主体方向、统一风格及用户原文优先。客户端没有新的模型或密钥配置项。
+主 Agent 调用 LangChain 工具 `create_product_set` 策划套图，按上传时的选择等待确认或直接制作，`strategy` 允许 auto、studio、graphic 或 editorial。显式主体方向、统一风格及用户原文优先。客户端没有新的模型或密钥配置项。
 
 - [生成流程](../app/application/workflows/workflow.py)把同一轮素材、进度回调和预算交给[设计工具](../app/application/tools/design_tools.py)。一次提交内部调用本地函数，无需再把文件路径、质检决策或工具权限交给模型。每步结束后依据当前状态计算下一步。主 Agent 的八步限制与内部最多十七次任务调度分别计算。
 - 先验证来源、确定文案，有附图才检查同款实物。准备好分镜后，在线模式可以生成背景。按设计偏好决定先排哪一张，其余画面会对比已采用的布景，以减少重复。白底图单独合成。进度通过现有对话事件发送，`production.steps` 记录动作和结果。

@@ -12,7 +12,7 @@ from app.composition import Studio
 from app.infrastructure.config import Settings
 from app.infrastructure.embedding.design_embedding import DesignEncoder
 from app.infrastructure.observability.tracing import TraceConfig
-from app.presentation.routers import assets, jobs, memory, runs, system, threads
+from app.presentation.routers import assets, drafts, jobs, memory, runs, system, threads
 from app.presentation.server import create_app
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -66,6 +66,9 @@ def test_http_contract():
         "/api/threads/{thread}": {"get", "delete"},
         "/api/threads/{thread}/turns/{seq}/preview": {"get"},
         "/api/runs": {"post"},
+        "/api/drafts/{draft_id}": {"patch", "delete"},
+        "/api/drafts/{draft_id}/preview": {"get"},
+        "/api/drafts/{draft_id}/confirm": {"post"},
         "/api/chat": {"post"},
         "/api/runs/{run_id}/events": {"get"},
         "/api/runs/{run_id}/references/{index}": {"get"},
@@ -82,11 +85,11 @@ def test_http_contract():
     assert {path: set(ops) for path, ops in schema["paths"].items()} == expected
     routes = [
         (method, route.path)
-        for module in (system, memory, threads, runs, assets, jobs)
+        for module in (system, memory, threads, runs, drafts, assets, jobs)
         for route in module.router.routes
         for method in route.methods
     ]
-    assert len(routes) == len(set(routes)) == 25
+    assert len(routes) == len(set(routes)) == 29
     assert ("GET", "/api/config") in routes
     common = {
         "chat_model_id",
@@ -108,7 +111,11 @@ def test_http_contract():
         assert ("200" if path == "/api/chat" else "202") in method["responses"]
         body = method["requestBody"]["content"]["multipart/form-data"]["schema"]
         form = schema["components"]["schemas"][body["$ref"].split("/")[-1]]
-        extra = {"name", "selling_points"} if path == "/api/jobs" else {"thread", "message"}
+        extra = (
+            {"name", "selling_points"}
+            if path == "/api/jobs"
+            else {"thread", "message", "creation_mode", "planning_mode"}
+        )
         assert set(form["properties"]) == common | extra
         assert "master" not in form.get("required", [])
 
@@ -141,6 +148,8 @@ def test_studio_scope_and_storage_contract(tmp_path, monkeypatch):
                 "queue_calls",
                 "queue_checkpoints",
                 "queue_artifacts",
+                "design_drafts",
+                "studio_files",
             }
             assert db.execute("SELECT * FROM standalone_jobs LIMIT 0").description
             columns = [row[1] for row in db.execute("PRAGMA table_info(turn_previews)")]

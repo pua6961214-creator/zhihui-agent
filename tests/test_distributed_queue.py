@@ -26,7 +26,7 @@ from app.domain.design.models import StudioError
 from app.domain.session.chat import ThreadBusy
 from app.domain.session.memory import Conflict, ProfileSettings, Rules
 from app.infrastructure.config import ASSETS, QueueConfig, Settings
-from app.infrastructure.persistence.cluster_db import initialize
+from app.infrastructure.persistence.cluster_db import initialize, upgrade
 from app.infrastructure.queue.task_state import attempt
 from app.launch import halt, redis_binary
 from app.presentation.server import create_app
@@ -192,6 +192,53 @@ def test_isolation_and_memory(nodes):
     assert remote.chat.log.journal.read(key)["state"] == "done"
     assert remote.chat.log.delete(thread)
     assert not studio.chat.log.read(thread)
+
+
+def test_preview_and_confirmation_on_different_nodes(nodes, monkeypatch):
+    """策划、编辑和确认分布在不同的进程目录，素材从共享库恢复。"""
+    from scripts.demo_catalog import N, encoded, fixture
+    from scripts.smoke_demo import bundle
+
+    api, west, east = nodes
+    monkeypatch.setattr(Studio, "prepare_demo", lambda self: None)
+    first, second = Worker(west), Worker(east)
+    first.bus.setup()
+    second.bus.setup()
+    with TestClient(create_app(api)) as client, TestClient(create_app(east)) as other:
+        data = {
+            "message": "给水瓶做一套图",
+            "creation_mode": "preview",
+            "chat_model_id": "local",
+            "image_model_id": "local",
+            "search_mode": "off",
+        }
+        files = {"image": ("bottle.png", encoded(fixture("bottle", N)), "image/png")}
+        thread = client.post("/api/runs", data=data, files=files).raise_for_status().json()["id"]
+        assert first.step()
+        url = "/api/threads/" + thread
+        card = other.get(url).json()["turns"][0]["draft"]
+        assert other.get(card["preview_url"]).status_code == 200
+        path = "/api/drafts/" + card["id"]
+        ref = {"thread": thread, "version": 1}
+        other.patch(path, json={**ref, "message": "卖点图标题改成「随手拎起」"}).raise_for_status()
+        upgrade(api.queue)
+        assert client.post(path + "/confirm", json=ref).status_code == 409
+        ref["version"] = 2
+
+        def confirm(c):
+            r = c.post(path + "/confirm", json=ref).raise_for_status()
+            return r.json()["turns"][-1]["run"]["id"]
+
+        with ThreadPoolExecutor(max_workers=2) as callers:
+            assert len(set(callers.map(confirm, (client, other)))) == 1
+        assert second.step()
+        history = client.get(url).json()["turns"]
+        assert len(history) == 2 and "draft" not in history[0]
+        job = history[-1]["job"]
+        assert job["plan"]["shots"][2]["text"]["headline"] == "随手拎起"
+        assert len(bundle(client.get("/api/jobs/" + job["id"] + "/download").content)) == 4
+        assert other.get(card["preview_url"]).status_code == 404
+        assert not (api.data / "studio.sqlite3").exists()
 
 
 def test_multi_node_pull_and_capacity(nodes):

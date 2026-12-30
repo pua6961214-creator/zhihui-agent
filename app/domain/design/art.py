@@ -203,6 +203,8 @@ class Production(BaseModel):
     fixed_dish: bool = False
     takes: list[Take] = Field(default_factory=list)
     locked_anchor: Literal["left", "center", "right"] | None = None
+    anchors: dict[str, Literal["left", "center", "right"]] = Field(default_factory=dict)
+    protected_copy: list[str] = Field(default_factory=list)
     locked_palette: Palette | None = None
     props: bool = False
     omit_props: list[str] = Field(default_factory=list)

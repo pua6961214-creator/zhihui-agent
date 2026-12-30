@@ -1,4 +1,4 @@
-"""从本地 JSON、JSONL 或 CSV 商品清单向墨片双库批量导入图片。全程离线。"""
+"""从本地 JSON、JSONL 或 CSV 商品清单向智绘双库批量导入图片。全程离线。"""
 
 import argparse
 import csv
@@ -73,7 +73,7 @@ def import_catalog(manifest: Path, data_dir: Path, *, dry_run=False, report_file
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", type=Path, help="清单路径，图片路径相对于清单目录")
-    parser.add_argument("--data-dir", type=Path, help="指定向量库目录，默认使用墨片的数据目录")
+    parser.add_argument("--data-dir", type=Path, help="指定向量库目录，默认使用智绘的数据目录")
     parser.add_argument(
         "--dry-run", action="store_true", help="在临时快照中执行完整导入，不改动目标库"
     )

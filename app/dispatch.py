@@ -10,6 +10,7 @@ from app.application.workflows.activity import RunTrace
 from app.application.workflows.turn import ProductTurn
 from app.composition import Studio
 from app.domain.design.models import Brief, StudioError
+from app.domain.session.chat import RunOptions
 from app.infrastructure.config import QueueConfig
 from app.infrastructure.observability.tracing import Telemetry
 from app.infrastructure.queue.dispatcher import load_task, propagator, record_model, route_digest
@@ -78,6 +79,7 @@ def execute(cfg, key, token):
                 payload["style"],
                 route,
                 payload["search"],
+                options=RunOptions.model_validate(payload.get("options", {})),
             )
             turn.queued = True
             turn.workflow.propagate_failures = True

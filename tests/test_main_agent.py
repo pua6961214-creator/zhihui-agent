@@ -1,4 +1,4 @@
-"""运行真实的 AgentScope 循环，使用确定的 HTTP 响应，不调用外部服务。"""
+"""运行真实的 LangGraph 循环，使用确定的 HTTP 响应，不调用外部服务。"""
 
 import io
 import json

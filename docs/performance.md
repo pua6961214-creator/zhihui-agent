@@ -1,4 +1,4 @@
-# 墨片 Agent · P0 性能基线
+# 智绘 Agent · P0 性能基线
 
 [便携交互报告](p0-report.html) · [逐请求测量](../eval/baselines/p0-performance.json) · [系统架构](architecture.md)
 

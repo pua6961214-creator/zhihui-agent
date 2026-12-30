@@ -18,7 +18,7 @@ PYTHON_DOTENV_DISABLED=1 .venv/bin/python -B -m scripts.collect_evidence
 PYTHON_DOTENV_DISABLED=1 .venv/bin/python -B -m scripts.collect_evidence --watch --hours 24
 ```
 
-也可在墨片自己的 `.env` 中设置 `STUDIO_PRODUCT_SYNC=1`。下次通过 `python -m app.launch` 启动时，由带 API 的启动器托管采集进程。只运行 Worker 或直接启动 Uvicorn 不会启动采集。两种启动方式择一。多机器部署须让读取快照的节点拿到同一份更新文件，文件锁只管理同一目录内的并发。
+也可在智绘自己的 `.env` 中设置 `STUDIO_PRODUCT_SYNC=1`。下次通过 `python -m app.launch` 启动时，由带 API 的启动器托管采集进程。只运行 Worker 或直接启动 Uvicorn 不会启动采集。两种启动方式择一。多机器部署须让读取快照的节点拿到同一份更新文件，文件锁只管理同一目录内的并发。
 
 ## 从商品线索到上图文案
 

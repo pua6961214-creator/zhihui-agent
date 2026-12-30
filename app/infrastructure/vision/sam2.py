@@ -76,12 +76,16 @@ def proposals(scores, logits, point, shape):
         yield float(score), float(stability), part, mask
 
 
-def project(proposal, size, point, origin):
-    score, stability, part, logits = proposal
-    # 只在实例附近插值，外层收边，禁止扩张掩膜或填补孔洞。
+def project_mask(part, logits, size):
+    # 先插值再取轮廓，保留孔洞，去掉不属于该实例的区域。
     values = np.where((logits > 0) & ~part, -10.0, logits)
     sharp = Image.fromarray(values).resize(size, Image.Resampling.BILINEAR)
-    mask = Image.fromarray((np.asarray(sharp) > 0).astype("uint8") * 255)
+    return Image.fromarray((np.asarray(sharp) > 0).astype("uint8") * 255)
+
+
+def project(proposal, size, point, origin):
+    score, stability, part, logits = proposal
+    mask = project_mask(part, logits, size)
     box = mask.getbbox()
     if not box:
         return None
@@ -98,6 +102,42 @@ def project(proposal, size, point, origin):
         point,
         origin,
     )
+
+
+def main_candidate(scores, masks, point):
+    """主商品允许大面积和长宽比变化，但须有稳定、完整的单个轮廓。"""
+    x, y = point
+    for score, logits in zip(scores, masks, strict=True):
+        if not 0.80 <= score <= 1.05 or not np.isfinite(logits).all() or logits[y, x] <= 0:
+            continue
+        binary = logits > 0
+        if not 0.02 <= binary.mean() <= 0.9:
+            continue
+        if binary[[0, -1]].any() or binary[:, [0, -1]].any():
+            continue
+        stability = (logits > 1).sum() / (logits > -1).sum()
+        if stability < 0.90:
+            continue
+        part = component(binary, x, y)
+        if part.sum() >= 0.98 * binary.sum():
+            yield float(score + stability), part, logits
+
+
+def main_mask(candidates, size):
+    """每个提示点只投一票。无共识或有两个同样可信的独立主体时拒绝抠图。"""
+    ranked = []
+    for quality, part, logits in candidates:
+        votes = sum(
+            (part & other).sum() >= 0.85 * (part | other).sum() for _, other, _ in candidates
+        )
+        if votes >= 2:
+            ranked.append((votes, quality, part, logits))
+    if not ranked:
+        return None
+    votes, _, best, logits = max(ranked, key=lambda row: row[:2])
+    if any(n >= votes - 1 and not (best & part).any() for n, _, part, _ in ranked):
+        return None
+    return project_mask(best, logits, size).filter(ImageFilter.GaussianBlur(0.6))
 
 
 class Sam2:
@@ -132,19 +172,54 @@ class Sam2:
         if self.remote:
             return self.remote("sam", image, points)
         with self.lock:
-            if self.sessions is None:
-                self.sessions = self._load()
             return self._segment(image, points)
 
-    def _segment(self, image, points):
-        encoder, decoder = self.sessions
+    @measured("local.sam2_foreground")
+    def foreground(self, image):
+        """用中心附近的九个独立点提示定位单件商品，只编码一次。"""
+        if self.remote:
+            return self.remote("sam", image, foreground=True)
+        with self.lock:
+            features = self._encode(image)
+            candidates = []
+            for y in (128, 90, 166):
+                for x in (128, 90, 166):
+                    scores, masks = self._predict(features, x / 256, y / 256)
+                    options = main_candidate(scores, masks, (x, y))
+                    best = max(options, key=lambda row: row[0], default=None)
+                    if best is not None:
+                        candidates.append(best)
+            return main_mask(candidates, image.size)
+
+    def _encode(self, image):
+        if self.sessions is None:
+            self.sessions = self._load()
+        encoder, _ = self.sessions
         rgb = Image.new("RGB", image.size, "white")
         rgb.paste(image, mask=image.getchannel("A"))
         scaled = rgb.resize((1024, 1024), Image.Resampling.BILINEAR)
         pixels = np.asarray(scaled, dtype=np.float32) / 255
         pixels = ((pixels - [0.485, 0.456, 0.406]) / [0.229, 0.224, 0.225]).transpose(2, 0, 1)
         encoded = encoder.run(None, {"pixel_values": pixels[None].astype("f")})
-        features = {o.name: v for o, v in zip(encoder.get_outputs(), encoded, strict=True)}
+        return {o.name: v for o, v in zip(encoder.get_outputs(), encoded, strict=True)}
+
+    def _predict(self, features, x, y):
+        _, decoder = self.sessions
+        scores, masks, presence = decoder.run(
+            None,
+            {
+                **features,
+                "input_points": np.array([[[[1024 * x, 1024 * y], [0, 0]]]], np.float32),
+                "input_labels": np.array([[[1, -1]]], np.int64),
+                "input_boxes": np.empty((1, 0, 4), np.float32),
+            },
+        )
+        if presence.item() < 0:
+            return (), ()
+        return scores[0, 0], masks[0, 0]
+
+    def _segment(self, image, points):
+        features = self._encode(image)
         # 归一化坐标来自视觉服务。均匀采样补充小目标及服务不可用时的候选。
         w, h = image.size
         seeds = {(x * w // 1000, y * h // 1000): "vision" for x, y in points}
@@ -160,19 +235,8 @@ class Sam2:
                 p[2][y * 256 // h, x * 256 // w] for p, _, src in hits if src == "grid"
             ):
                 continue
-            coords = np.array([[[[1024 * x / w, 1024 * y / h], [0, 0]]]], np.float32)
-            scores, masks, presence = decoder.run(
-                None,
-                {
-                    **features,
-                    "input_points": coords,
-                    "input_labels": np.array([[[1, -1]]], np.int64),
-                    "input_boxes": np.empty((1, 0, 4), np.float32),
-                },
-            )
-            if presence.item() < 0:
-                continue
-            for p in proposals(scores[0, 0], masks[0, 0], (x, y), image.size):
+            scores, masks = self._predict(features, x / w, y / h)
+            for p in proposals(scores, masks, (x, y), image.size):
                 hits.append((p, (x, y), origin))
         unique = []
         for p, point, origin in sorted(hits, key=lambda row: row[0][0] + row[0][1], reverse=True):

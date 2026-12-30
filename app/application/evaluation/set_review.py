@@ -2,6 +2,7 @@
 
 from app.domain.design.art import DesignStep, SetReview
 from app.domain.design.models import Copy, Kind, StudioError
+from app.domain.session.drafts import LayoutConflict
 
 AESTHETICS = {
     "weak_type": "标题难读",
@@ -84,6 +85,10 @@ def review_set(provider, renderer, plan, upload, folder, step):
             issues = set(findings[shot.kind])
             if not issues:
                 continue
+            protected = shot.kind in getattr(plan.production, "protected_copy", ())
+            if protected and issues.intersection({"flat_copy", "copy"}):
+                reason = "需要核对商品依据" if "copy" in issues else "表述重复或不够具体"
+                raise LayoutConflict(f"{shot.label}的文案{reason}，请修改文字或选择隐藏。")
             if "uncertain" in issues:
                 audit.summary = f"{shot.label}无法确认，请人工核对商品和文案。"
                 issues.remove("uncertain")
@@ -134,6 +139,10 @@ def review_set(provider, renderer, plan, upload, folder, step):
                     audit.summary = f"{shot.label}文案需要人工核对。"
             visual = next((key for key in AESTHETICS if key in issues), None)
             issues.difference_update(AESTHETICS)
+            if visual and protected and (attempt or shot.kind in plan.production.repairs):
+                raise LayoutConflict(
+                    f"{shot.label}重排后仍然{AESTHETICS[visual]}，请调整文案或主体位置。"
+                )
             if visual and (
                 attempt
                 or not plan.production
@@ -146,7 +155,8 @@ def review_set(provider, renderer, plan, upload, folder, step):
                 continue
             if attempt or issues.intersection({"missing", "identity"}):
                 reasons = "、".join(ISSUES[i] for i in sorted(issues))
-                raise StudioError(
+                error = LayoutConflict if protected else StudioError
+                raise error(
                     f"{shot.label}未通过一致性检查（{reasons}），已停止交付，请核对底图与文案。"
                 )
             if "extra" in issues:
@@ -173,7 +183,8 @@ def review_set(provider, renderer, plan, upload, folder, step):
                             plan.production.background = "local"
                     audit.changes.append(shot.label + "已切换本地布景")
                 elif not props and not has_view:
-                    raise StudioError(f"{shot.label}疑似多出实物，请核对上传底图与包装。")
+                    error = LayoutConflict if protected else StudioError
+                    raise error(f"{shot.label}疑似多出实物，请核对上传底图与包装。")
             if "copy" in issues:
                 if not shot.text:
                     raise StudioError(f"{shot.label}疑似带有异常文字，请核对原图。")

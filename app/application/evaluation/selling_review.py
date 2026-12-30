@@ -151,6 +151,7 @@ def trial_layout(renderer, folder, plan, shot):
     k = Kind.FEATURE
     if (
         not report
+        or k in getattr(plan.production, "protected_copy", ())
         or report.voice_locked
         or report.trial
         or plan.production.unified

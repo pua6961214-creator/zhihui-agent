@@ -1,6 +1,7 @@
 import colorsys
 import io
 import json
+import logging
 import subprocess
 from pathlib import Path
 
@@ -8,9 +9,11 @@ import numpy as np
 from PIL import Image, ImageChops, ImageFilter, ImageOps, UnidentifiedImageError
 
 from app.application.harness.trace import measured
-from app.application.product.masks import simple_mask
+from app.application.product.masks import SAM_METHOD, NonUniformBackground, simple_mask
 from app.domain.design.art import ForegroundCheck
 from app.domain.design.models import MAX_PIXELS, Profile, StudioError
+
+logger = logging.getLogger(__name__)
 
 # 只翻译有明确商品含义的分类，置信度低时不臆造品类。
 CATEGORIES = {
@@ -152,8 +155,21 @@ def dominant_color(subject: Image.Image) -> str:
 
 
 class LocalVision:
-    def __init__(self, executable: Path | None):
+    def __init__(self, executable: Path | None, segmenter=None):
         self.binary = executable
+        self.segmenter = segmenter
+
+    def _foreground(self, image):
+        if not self.segmenter or not self.segmenter.installed:
+            return None
+        try:
+            mask = self.segmenter.foreground(image)
+        except Exception as exc:  # noqa: BLE001 - ONNX 各后端异常类型不同，保留原有换图提示。
+            logger.warning("SAM 2 主体分割失败 (%s)", type(exc).__name__)
+            return None
+        if mask is None or mask.mode != "L" or mask.size != image.size:
+            return None
+        return mask
 
     @measured("local.vision")
     def analyze(self, path: Path, image: Image.Image, name: str):
@@ -178,17 +194,28 @@ class LocalVision:
         foreground = None
         warnings = []
         if not transparent:
+            use_sam = False
             if mask_path.is_file():
                 with Image.open(mask_path) as mask:
                     alpha = mask.convert("L").resize(image.size)
                 method = "Apple Vision"
             else:
-                alpha = simple_mask(image)
-                method = "纯色背景分离"
-                warnings.append("使用纯色背景分离，请检查商品边缘及白色区域。")
-            alpha, foreground = protect_foreground(image, alpha)
-            if foreground and foreground.restored:
-                method += " + 白底前景补全"
+                try:
+                    alpha = simple_mask(image)
+                except NonUniformBackground:
+                    alpha = self._foreground(image)
+                    if alpha is None:
+                        raise
+                    use_sam = True
+                    method = SAM_METHOD
+                    warnings.append("已用 SAM 2.1 自动抠图，请检查商品边缘、孔洞和配件是否完整。")
+                else:
+                    method = "纯色背景分离"
+                    warnings.append("使用纯色背景分离，请检查商品边缘及白色区域。")
+            if not use_sam:
+                alpha, foreground = protect_foreground(image, alpha)
+                if foreground and foreground.restored:
+                    method += " + 白底前景补全"
         bounds = alpha.point(lambda x: 255 if x > 32 else 0).getbbox()
         filled = sum(alpha.histogram()[49:]) / (image.width * image.height)
         if not bounds or filled < 0.008 or (not transparent and filled > 0.975):

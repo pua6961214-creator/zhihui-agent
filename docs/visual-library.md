@@ -117,7 +117,7 @@
 
 ## 本地图文语义检索
 
-主 Agent 在 inspect_product 阶段共享一份图文查询，search_subjects 和 search_designs 各自召回并排序。借鉴 Globex 将编码、版本化缓存、候选资格、每商品去重与排序分开的方式。墨片独立运行，无需 Globex 服务、模型凭据或 MySQL 写权限。
+主 Agent 在 inspect_product 阶段共享一份图文查询，search_subjects 和 search_designs 各自召回并排序。借鉴 Globex 将编码、版本化缓存、候选资格、每商品去重与排序分开的方式。智绘独立运行，无需 Globex 服务、模型凭据或 MySQL 写权限。
 
 已同步正式素材后，在项目根目录执行以下命令。第一条首次从固定的 Xenova/clip-vit-base-patch32 版本获取 ONNX 权重和分词文件，并逐个校验 SHA-256。第二条是可选的 macOS Vision 文字筛选。
 

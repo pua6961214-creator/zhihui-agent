@@ -2,6 +2,7 @@
 
 import json
 import os
+from contextlib import contextmanager
 from pathlib import Path
 
 import pymysql
@@ -63,8 +64,25 @@ def seed(db):
     return added
 
 
+class _DemoProbeIndex(SQLiteVectorIndex):
+    """Scope the startup probes to fixtures even when real products outrank them."""
+
+    @contextmanager
+    def connect(self, write=False):
+        if write:
+            raise ValueError("Demo probes are read-only")
+        with super().connect() as conn:
+            # The connection-local table shadows main.media for the original search SQL.
+            conn.execute(
+                """CREATE TEMP TABLE media AS SELECT * FROM main.media
+                   WHERE substr(product_id, 1, ?) = ?""",
+                (len(SOURCE) + 1, SOURCE + ":"),
+            )
+            yield conn
+
+
 def check_index(data):
-    index = SQLiteVectorIndex(data)
+    index = _DemoProbeIndex(data)
     totals = {}
     with index.connect() as conn:
         for space, version in (
@@ -73,8 +91,8 @@ def check_index(data):
         ):
             total = conn.execute(
                 """SELECT COUNT(DISTINCT product_id) FROM media JOIN embeddings USING(space,id)
-                   WHERE space=? AND encoder=? AND substr(product_id,1,?)=?""",
-                (space, version, len(SOURCE) + 1, SOURCE + ":"),
+                   WHERE space=? AND encoder=?""",
+                (space, version),
             ).fetchone()[0]
             if total != N * len(KINDS):
                 raise ValueError(

@@ -65,6 +65,8 @@ def choose(plan, scores, excluded=()):
             continue
         a = scores[kind]
         for index, row in enumerate(rows[1:], 1):
+            if (anchor := getattr(prod, "anchors", {}).get(kind)) and row.anchor != anchor:
+                continue
             if (kind, index) in excluded:
                 continue
             if not row.frame or row.ad_score is None or row.photo:

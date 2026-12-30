@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   ArrowDownToLine,
   ArrowUpRight,
@@ -169,7 +169,7 @@ function CreativeReport({ job }: { job: Result }) {
               : " · 商品用途待核对"}
           </summary>
           {!editorial.combinations && (
-            <p>图片不足以确认商品用途。可以补充商品名称或真实卖点，再让墨片改写。</p>
+            <p>图片不足以确认商品用途。可以补充商品名称或真实卖点，再让智绘改写。</p>
           )}
           {strategy?.cue && <p>外观线索 · {strategy.cue}，请对照实物核实。</p>}
           <dl>
@@ -639,6 +639,7 @@ function Attachment({ turn }: { turn: Turn }) {
 }
 export function Exchange({
   turn,
+  planCard,
   referenced,
   preview,
   again,
@@ -647,6 +648,7 @@ export function Exchange({
   suggest,
 }: {
   turn: Turn;
+  planCard?: ReactNode;
   referenced?: Result;
   preview: (p: Preview) => void;
   again: () => void;
@@ -678,7 +680,7 @@ export function Exchange({
       <div className="assistant">
         <div className="author">
           <img src="/mark.svg" alt="" />
-          墨片{" "}
+          智绘 Agent{" "}
           <small>
             {turn.model}
             {turn.run?.selection && (turn.attached || j) && (
@@ -715,6 +717,7 @@ export function Exchange({
                 : turn.answer}
             </p>
             {turn.run?.report && <ReferenceReport run={turn.run} />}
+            {planCard}
             {done && (
               <>
                 <ReferenceReport job={done} />

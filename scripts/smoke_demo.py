@@ -36,7 +36,18 @@ def bundle(data):
     return jpgs
 
 
-def exercise(client, kind):
+def wait_for_turn(client, thread, start):
+    while time.monotonic() - start < 360:
+        record = client.get("/api/threads/" + thread).raise_for_status().json()
+        turn = record["turns"][-1]
+        if turn["run"]["state"] != "running":
+            require(turn["run"]["state"] == "done", "Run failed: " + turn["run"]["id"])
+            return turn
+        time.sleep(1)
+    raise RuntimeError("Timed out: " + thread)
+
+
+def exercise(client, kind, *, preview=False):
     from scripts.demo_catalog import KINDS, N, encoded, fixture
 
     for attempt in range(91):
@@ -57,26 +68,29 @@ def exercise(client, kind):
             "chat_model_id": "local",
             "image_model_id": "local",
             "search_mode": "local",
+            **({"creation_mode": "preview"} if preview else {}),
         },
         files={"image": ("probe.png", encoded(fixture(kind, N)), "image/png")},
     ).raise_for_status()
     require(response.status_code == 202, "Expected queued run")
-    record = response.json()
-    key = record["turns"][0]["run"]["id"]
-    turn = record["turns"][0]
-    while time.monotonic() - start < 360:
-        turn = client.get("/api/threads/" + record["id"]).raise_for_status().json()["turns"][0]
-        if turn["run"]["state"] != "running":
-            break
-        time.sleep(1)
-    require(
-        turn["run"]["state"] == "done" and turn["job"] and turn["job"]["state"] == "done",
-        f"Failed or timed out: {key}",
-    )
+    thread = response.json()["id"]
+    turn = wait_for_turn(client, thread, start)
+    client.get(turn["preview_url"]).raise_for_status()
+    if preview:
+        require(not turn["job"] and turn.get("draft"), "Expected a pending plan")
+        require(turn["run"]["execution"]["requests"] == 0, "Unexpected online planning")
+        card = turn["draft"]
+        client.get(card["preview_url"]).raise_for_status()
+        client.post(
+            f"/api/drafts/{card['id']}/confirm",
+            json={"thread": thread, "version": card["version"]},
+        ).raise_for_status()
+        turn = wait_for_turn(client, thread, start)
+    key = turn["run"]["id"]
+    require(turn["job"] and turn["job"]["state"] == "done", f"Missing output: {key}")
     require(turn["job"]["id"] == key, "Wrong job")
     events = client.get(f"/api/runs/{key}/events").raise_for_status().text
     require("RUN_FINISHED" in events and "TOOL_CALL_RESULT" in events, "Incomplete SSE history")
-    client.get(turn["preview_url"]).raise_for_status()
     files = bundle(client.get(f"/api/jobs/{key}/download").raise_for_status().content)
     samples = (turn["job"]["plan"].get("references") or {}).get("samples", [])
     require(any("演示款" in r["title"] for r in samples), "Sample catalog missing from run")
@@ -100,6 +114,7 @@ if __name__ == "__main__":
         "--health", action="store_true", help="Only check Redis and Worker heartbeats"
     )
     parser.add_argument("--port", type=int, default=8126)
+    parser.add_argument("--preview", action="store_true", help="Check the plan before rendering")
     parser.add_argument("--kind", choices=("bottle", "speaker", "tote"), default="bottle")
     args = parser.parse_args()
     with httpx.Client(
@@ -108,4 +123,4 @@ if __name__ == "__main__":
         if args.health:
             health(client)
         else:
-            exercise(client, args.kind)
+            exercise(client, args.kind, preview=args.preview)

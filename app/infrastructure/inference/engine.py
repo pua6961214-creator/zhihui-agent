@@ -189,6 +189,9 @@ class Engine:
             )
             if op == "ocr":
                 return {"text": self.model(op).read(pic)}, b""
+            if meta.get("foreground"):
+                mask = self.model(op).foreground(pic)
+                return {"foreground": mask is not None}, mask.tobytes() if mask is not None else b""
             objs = self.model(op).segment(pic, meta["points"])
             return {
                 "masks": [(o.box, o.iou, o.stability, o.point, o.origin) for o in objs]

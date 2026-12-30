@@ -1,17 +1,20 @@
 """Exercise real SDK loops with deterministic HTTP tool responses. No external models."""
 
-import asyncio
 import json
+from types import SimpleNamespace
 
 import httpx
 import pytest
-from agentscope.agent import Agent
-from agentscope.tool import FunctionTool
+from langchain_core.tools import StructuredTool
+from langchain_core.utils.function_calling import convert_to_openai_tool
+from langgraph.graph.state import CompiledStateGraph
 
-from app.application.agents.react import PROBES
+from app.application.agents.graph import GRAPH
+from app.application.agents.react import PROBES, RoleAgent
 from app.application.agents.supervisor import OWNER
 from app.application.harness import Harness
 from app.application.prompts.registry import prompt
+from app.application.tools.product_tools import ProductTools
 from app.domain.design.models import Kind, StudioError
 from app.domain.execution import Limits
 from app.infrastructure.config import Settings
@@ -56,22 +59,35 @@ def mocked(limit=5, *, response="ok", requests=16):
     return run, calls
 
 
+def test_langchain_preserves_explicit_default(monkeypatch):
+    registry = ProductTools(SimpleNamespace(cfg=None))
+    monkeypatch.setattr(registry, "invoke", lambda name, fields: fields)
+    tool = registry.toolkit["search_designs"]
+    assert tool.invoke({}) == {}
+    assert tool.invoke({"top_k": 4}) == {"top_k": 4}
+
+
 def test_sdk_roles_and_declared_tools():
     team = Harness(None).supervisor
 
     def names(toolkit):
-        return {s["function"]["name"] for s in asyncio.run(toolkit.get_tool_schemas())}
+        return {convert_to_openai_tool(t)["function"]["name"] for t in toolkit}
 
-    assert names(team.toolkit) == {"delegate_" + role for role in PROBES}
+    assert isinstance(GRAPH, CompiledStateGraph)
+    assert set(PROBES) | {"decide", "fulfillment"} <= set(GRAPH.nodes)
+    assert names(t.tool for t in team.tools.values()) == {"delegate_" + role for role in PROBES}
     agents = []
     for role, tool in team.tools.items():
-        assert isinstance(tool, FunctionTool) and isinstance(tool.agent, Agent)
+        assert isinstance(tool.tool, StructuredTool) and isinstance(tool.agent, RoleAgent)
         agents.append(tool.agent)
-        assert names(tool.agent.toolkit) == {PROBES[role][0]} | {
+        assert names(tool.agent.toolkit.values()) == {PROBES[role][0]} | {
             k for k, v in OWNER.items() if v == role
         }
-    assert len({id(a.state.context) for a in agents}) == 5
-    assert len({id(a.model) for a in agents}) == 5
+    assert len({id(a.toolkit) for a in agents}) == 5
+    assert len({id(a.lock) for a in agents}) == 5
+    for agent in agents:
+        with pytest.raises(StudioError, match="不一致"):
+            agent.toolkit[agent.tools[0]].invoke({})
     assert len({prompt(a.prompt_key) for a in agents}) == 5
 
 
@@ -136,9 +152,7 @@ def test_react_subagents_choose_options_and_replan(limit):
         assert "观察" in brief and not brief["本角色记录"]
         assert all(OWNER[f["function"]["name"]] == role for f in body["tools"])
         assert "not-to-share" not in str(body) and "test-key" not in str(body)
-    assert all(
-        t.agent.model.order is None and t.order is None for t in run.supervisor.tools.values()
-    )
+    assert all(t.agent.order is None for t in run.supervisor.tools.values())
 
 
 @pytest.mark.parametrize("response", ["busy", "injection", "invalid", "multiple"])

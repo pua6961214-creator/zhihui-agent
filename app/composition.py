@@ -30,6 +30,7 @@ from app.infrastructure.embedding.visual_encoder import VisualEncoder
 from app.infrastructure.llm.model_registry import ModelRegistry
 from app.infrastructure.llm.provider import ModelProvider
 from app.infrastructure.persistence.design_memory import SharedDesignMemory, SQLiteDesignMemory
+from app.infrastructure.persistence.drafts import DraftStore
 from app.infrastructure.persistence.storage import Conversations, store_for
 from app.infrastructure.queue.dispatcher import Dispatcher
 from app.infrastructure.rendering.aesthetic import AestheticJudge
@@ -72,6 +73,7 @@ class Studio:
         )
         self.provider = provider or ModelProvider(settings)
         self.chat = Chat(self, Conversations(self.store))
+        self.drafts = DraftStore(self.store, settings.draft_days)
         self.tasks = None
         if settings.queue.backend == "redis":
             self.tasks = Dispatcher(self, settings)
@@ -98,7 +100,9 @@ class Studio:
         self.segmenter = Sam2(ROOT / "runtime/models/sam2.1-tiny")
         self.market_transport = market_transport
         self.discovery_factory = discovery_factory
-        self.vision = vision or LocalVision(ROOT / "runtime/vision")
+        self.vision = vision or LocalVision(ROOT / "runtime/vision", segmenter=self.segmenter)
+        # 采集的参考图只做轻量分离，避免批量导入逐张调用 SAM。
+        self._catalog_vision = vision or LocalVision(ROOT / "runtime/vision")
         self.workflow = GenerateSet(
             self._design_agent(settings),
             self.vision,
@@ -113,7 +117,9 @@ class Studio:
         importer = None
         store = None
         if self.library and settings.market_ingest:
-            importer = CatalogImporter(MarketQueue(self.library.index), self.library, self.vision)
+            importer = CatalogImporter(
+                MarketQueue(self.library.index), self.library, self._catalog_vision
+            )
             if settings.mysql_ingest:
                 store = DiscoveryStore(self.library.index)
         matcher = CandidateMatcher(
@@ -139,7 +145,7 @@ class Studio:
         ingestion = None
         if markets and allowed and self.library:
             ingestion = MarketIngestion(
-                MarketQueue(self.library.index), self.library, self.vision, allowed
+                MarketQueue(self.library.index), self.library, self._catalog_vision, allowed
             )
         return ReferenceSearch(
             Storefronts(), partial(inspect_gallery, ROOT / "runtime/vision"), markets, ingestion

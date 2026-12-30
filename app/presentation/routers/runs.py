@@ -15,6 +15,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.application.usecases.submission import submit_turn
 from app.domain.design.models import StudioError
+from app.domain.session.chat import RunOptions
 
 from ..dependencies import StudioDep, route_for
 from ..resources import asset, conversation
@@ -73,6 +74,8 @@ async def send(
                 "side",
                 "back",
                 "view_job",
+                "creation_mode",
+                "planning_mode",
             )
         ),
     ],
@@ -86,6 +89,8 @@ async def send(
     side: Annotated[UploadFile | None, File()] = None,
     back: Annotated[UploadFile | None, File()] = None,
     view_job: Annotated[str, Form(pattern=r"^([0-9a-f]{32})?$")] = "",
+    creation_mode: Annotated[Literal["", "preview", "instant"], Form()] = "",
+    planning_mode: Annotated[Literal["local", "online"], Form()] = "local",
 ):
     if not (message.strip() or image or view_job or (style and thread)):
         raise StudioError("请描述需求或附上一张商品底图。")
@@ -106,6 +111,9 @@ async def send(
         background=request.url.path.endswith("/runs"),
         timeout=request.app.state.settings.queue.timeout,
         run_sync=run_in_threadpool,
+        options=RunOptions(creation=creation_mode, planning=planning_mode)
+        if img and creation_mode
+        else None,
     )
     result = await run_in_threadpool(conversation, studio, key)
     if timed_out:

@@ -1,4 +1,4 @@
-"""真实 AgentScope 调用与双库，电商页面使用内存 HTTP 替身。"""
+"""真实 LangChain 工具调用与双库，电商页面使用内存 HTTP 替身。"""
 
 import io
 import json

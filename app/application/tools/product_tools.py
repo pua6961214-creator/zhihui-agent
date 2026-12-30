@@ -6,8 +6,8 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import Literal
 
-from agentscope.permission import PermissionBehavior, PermissionDecision
-from agentscope.tool import FunctionTool, Toolkit
+from langchain.tools import tool
+from langchain_core.utils.function_calling import convert_to_openai_tool
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.application.agents.planning import reflect
@@ -152,7 +152,7 @@ class ProductTools:
         self.harness.supervisor.provider = getattr(turn, "provider", None)
         self.failed = None
         self.director = None
-        self.toolkit = Toolkit(tools=[self._bind(name, spec) for name, spec in TOOLS.items()])
+        self.toolkit = {name: self._bind(name, spec) for name, spec in TOOLS.items()}
 
     def allowed(self):
         t = self.turn
@@ -186,10 +186,11 @@ class ProductTools:
     def schemas(self, tools):
         allowed = self.allowed()
         result = []
-        for item in tools:
-            fn = item["function"]
-            if fn["name"] not in allowed:
+        for bound in tools:
+            if bound.name not in allowed:
                 continue
+            item = convert_to_openai_tool(bound)
+            fn = item["function"]
             if fn["name"] == "search_products":
                 fn["parameters"]["properties"]["source"]["enum"] = self.turn.source_choices()
             result.append(item)
@@ -229,8 +230,11 @@ class ProductTools:
             self.harness.enter(name, data, sources=self.turn.sources)
             if cp := self.harness.checkpoints:
                 cp.phase = f"tool/{len(self.turn.observations)}/{name}"
+            label = TOOLS[name].label
+            if name == "create_product_set" and self.turn.options.creation == "preview":
+                label = "策划四张商品图"
             scope = (
-                self.turn.trace.call(name, TOOLS[name].label)
+                self.turn.trace.call(name, label)
                 if traced
                 else nullcontext({"status": "done", "detail": ""})
             )
@@ -270,7 +274,8 @@ class ProductTools:
                             value["主体清晰度提示"] = "优先补充高清实拍"
                         if self.turn.subject.getchannel("A").getbbox() is None:
                             raise StudioError("未找到可用主体，请更换底图。")
-                    check_result(self.harness, name, value)
+                    pending = name == "create_product_set" and bool(self.turn.trace.publish_draft)
+                    check_result(self.harness, name, value, draft=pending)
                     return value
 
                 # Creation and revision are Supervisor transactions that fan out to workers.
@@ -333,13 +338,8 @@ class ProductTools:
                 )
             return "执行中断。"
 
-        return FunctionTool(
-            execute,
-            name=name,
-            description=spec.description,
-            input_schema=spec.schema,
-            is_concurrency_safe=False,
-            permission=PermissionDecision(
-                behavior=PermissionBehavior.ALLOW, message="仅使用服务端绑定的本轮资源"
-            ),
-        )
+        # 传 JSON Schema 保留调用者实际提供的字段。invoke 中用同一 Pydantic 类型校验并补默认值，
+        # 以便区分省略 top_k 与显式要求召回 4 条。
+        return tool(
+            name, description=spec.description, args_schema=spec.schema.model_json_schema()
+        )(execute)

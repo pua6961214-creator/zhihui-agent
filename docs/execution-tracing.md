@@ -2,7 +2,7 @@
 
 ## 本机查看
 
-使用现有启动脚本。正常通过 FastAPI 启动时，墨片在数据目录的 `traces/spans.jsonl` 写入本机日志，单文件约 5 MiB，保留 3 份轮转历史。项目默认不外发追踪。页面展开本轮工具过程或「查看本轮用量」，可核对已确认 Token、未结算预留、按当前费率能估算的部分以及 Trace ID。没有请求远端模型的本地任务也可通过创建请求返回的 `X-Trace-Id` 查询。历史记录不补造链路。
+使用现有启动脚本。正常通过 FastAPI 启动时，智绘在数据目录的 `traces/spans.jsonl` 写入本机日志，单文件约 5 MiB，保留 3 份轮转历史。项目默认不外发追踪。页面展开本轮工具过程或「查看本轮用量」，可核对已确认 Token、未结算预留、按当前费率能估算的部分以及 Trace ID。没有请求远端模型的本地任务也可通过创建请求返回的 `X-Trace-Id` 查询。历史记录不补造链路。
 
 在项目根目录执行以下命令，把 TRACE_ID 替换成一次请求的追踪编号。
 
@@ -14,14 +14,14 @@
 
 ## 开启 Langfuse 或 Collector
 
-所有配置均来自墨片自己的后端环境。更改后重启服务。默认值见 [环境模板](../.env.example)。不开启远程导出也能使用页面及本机追踪。追踪配置和模型选择互相独立。
+所有配置均来自智绘自己的后端环境。更改后重启服务。默认值见 [环境模板](../.env.example)。不开启远程导出也能使用页面及本机追踪。追踪配置和模型选择互相独立。
 
 | 变量 | 用途 |
 | --- | --- |
 | STUDIO_TRACE_LOCAL | 1 开启本机追踪文件，0 关闭。对话和作品原有的执行摘要仍会保留 |
 | STUDIO_TRACE_EXPORT | off 关闭网络导出，langfuse 直连，otlp 连接 Collector |
 | STUDIO_LANGFUSE_URL | 当前项目的 Langfuse 根地址，如本机 http://127.0.0.1:3000 |
-| STUDIO_LANGFUSE_SECRET_KEY | 墨片专用的项目 Secret Key |
+| STUDIO_LANGFUSE_SECRET_KEY | 智绘专用的项目 Secret Key |
 | STUDIO_LANGFUSE_PROJECT_ID | 使用 Project ID 与 Secret Key 时采用 Bearer 认证 |
 | STUDIO_LANGFUSE_PUBLIC_KEY | 仅在兼容 Basic 鉴权的实例使用，与 Project ID 二选一 |
 | STUDIO_OTLP_ENDPOINT | 仅用于 otlp 模式，如 http://127.0.0.1:4318/v1/traces，不发送 Langfuse 凭据 |
@@ -52,4 +52,4 @@
 .venv/bin/python -m pytest -q tests/test_execution_tracing.py
 ```
 
-测试使用模拟模型、隔离存储和模拟导出端，不需要生产密钥。实际接入时用页面 Trace ID 在墨片对应的 Langfuse 项目中查找，核对 model、tool、design 节点及费用币种。需要停止外发时把 STUDIO_TRACE_EXPORT 改回 off 并重启。
+测试使用模拟模型、隔离存储和模拟导出端，不需要生产密钥。实际接入时用页面 Trace ID 在智绘对应的 Langfuse 项目中查找，核对 model、tool、design 节点及费用币种。需要停止外发时把 STUDIO_TRACE_EXPORT 改回 off 并重启。

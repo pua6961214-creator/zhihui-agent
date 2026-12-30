@@ -11,6 +11,8 @@ from app.application.context.summary import RESET, scope
 from app.application.harness import recovery
 from app.application.memory import COMMAND
 from app.application.memory.selector import Recall
+from app.application.product.masks import SAM_METHOD
+from app.application.product.materials import recognition_image
 from app.application.retrieval.search_terms import local_terms, product_request, visual_terms
 from app.application.tools.product_tools import (
     HYBRID,
@@ -32,14 +34,16 @@ from app.domain.catalog.discovery import QUERIES, SearchTerms
 from app.domain.design.models import Brief, StudioError, Style
 from app.domain.retrieval.references import category_for
 from app.domain.retrieval.visual import SPACES
-from app.domain.session.chat import Direction
+from app.domain.session.chat import Direction, RunOptions
 
 logger = logging.getLogger(__name__)
 
 
 class ProductTurn:
-    def __init__(self, studio, trace, turns, text, image, style, route, search):
+    def __init__(self, studio, trace, turns, text, image, style, route, search, *, options=None):
         self.studio = studio
+        self.options = options or RunOptions()
+        self.thread = ""
         self.queued = False
         self.trace = trace
         self.text = text
@@ -112,6 +116,31 @@ class ProductTurn:
             search = mode != "off"
         elif LOCAL_ONLY.search(constraints):
             route = studio.registry.resolve("local")
+        # 先执行用户的离线和检索限制，再拆分策划与成图。仅选择云端生图不授权上传策划素材。
+        self.render_route = route
+        self.enhanced = False
+        if self.options.creation and image is not None:
+            image_id = route.image_id or ("image" if route.settings.enabled else "local")
+            # 只在原配置允许时保留在线成品质检。制作阶段不再执行检索。
+            review = route.search_mode if route.settings.reference_model else "off"
+            self.render_route = studio.registry.combine("local", image_id, review or "off")
+            if self.options.planning == "local":
+                local = search and "local" in studio.registry.search_names
+                route = studio.registry.combine("local", "local", "local" if local else "off")
+                search = bool(local)
+            else:
+                cfg = route.settings
+                self.enhanced = bool(
+                    cfg.chat_model
+                    or cfg.with_vision
+                    or cfg.reference_model
+                    or (search and cfg.shopping)
+                )
+            trace.selection = {
+                "chat": route.name,
+                "image": self.render_route.image_name,
+                "search": route.search_name,
+            }
         self.search_mode = route.search_mode
         self.cfg = route.settings
         if NO_INGEST.search(constraints):
@@ -332,7 +361,7 @@ class ProductTurn:
                         d.headline = d.headline or older.headline
                         if d.subtitle is None:
                             d.subtitle = older.subtitle
-        if self.mode == "local":
+        if self.mode == "local" and self.render_route.mode == "local":
             d.scene_prompt = ""
         return d
 
@@ -367,15 +396,22 @@ class ProductTurn:
     def _inspect(self, result):
         from app.application.usecases.conversation import local_direction
 
+        request = self.text
+        if self.options.creation:
+            from app.application.usecases.drafts import COPY
+
+            # 多图标题在分镜后逐张应用，不能被旧的单图意图解析器合并。
+            request = COPY.sub("", request)
         try:
-            self.hint = self.merge(local_direction(self.text, True, self.plan))
+            self.hint = self.merge(local_direction(request, True, self.plan))
         except StudioError:
             if not self.cfg.chat_model:
                 raise
         path = self.folder / "input.png"
         self.image.save(path, compress_level=2)
         self.profile, self.subject = self.workflow.vision.analyze(path, self.image, self.hint.name)
-        self.idea = self.workflow.agent.recognize(self.brief(self.hint), self.profile, self.image)
+        product = recognition_image(self.profile, self.image, self.subject)
+        self.idea = self.workflow.agent.recognize(self.brief(self.hint), self.profile, product)
         category = self._prepare_query()
         if category == "唇妆":
             from app.application.evaluation.relevance import red_accent
@@ -387,6 +423,8 @@ class ProductTurn:
         result["detail"] = (
             f"{category if category != '未确认' else '已分离主体'} · {profile.color} · {self.subject.width} × {self.subject.height} px"
         )
+        if profile.method.startswith(SAM_METHOD):
+            result["detail"] += " · SAM 2.1 自动抠图"
         if profile.foreground and profile.foreground.restored:
             result["detail"] += " · 已从白底原图恢复遗漏前景"
         info = {
@@ -479,7 +517,7 @@ class ProductTurn:
         if prepare:
             try:
                 self.semantic_query = prepare(
-                    self.image,
+                    recognition_image(profile, self.image, self.subject),
                     self.subject,
                     explicit,
                     category_for(profile.name, profile.category),

@@ -67,3 +67,9 @@ CREATE TABLE studio_files (
 CREATE TABLE profiles (
     owner VARCHAR(128) PRIMARY KEY, content LONGTEXT NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE IF NOT EXISTS design_drafts (
+    id CHAR(32) PRIMARY KEY, thread CHAR(32) NOT NULL, version BIGINT NOT NULL,
+    expires BIGINT NOT NULL, document LONGTEXT, task CHAR(32) UNIQUE,
+    INDEX drafts_thread(thread), INDEX drafts_expiry(expires)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;

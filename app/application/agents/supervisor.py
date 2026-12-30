@@ -7,7 +7,7 @@ from pathlib import Path
 from time import monotonic
 from types import MappingProxyType
 
-from agentscope.tool import Toolkit
+from langchain_core.runnables import RunnableLambda
 
 from app.application.harness.trace import stage
 from app.application.prompts.registry import prompt
@@ -41,7 +41,6 @@ class Supervisor:
     def __init__(self, run):
         self.run = run
         self.tools = MappingProxyType({cls.role: SubAgentTool(cls()) for cls in TEAM})
-        self.toolkit = Toolkit(tools=list(self.tools.values()))
         self.events = []
         self.provider = None
         run.budget.agents = {role: AgentUsage(limits=q) for role, q in LIMITS.items()}
@@ -212,9 +211,11 @@ class Supervisor:
             cp.phase = f"role/{agent.role}/{meter.steps}"
         try:
             with budget.delegate(agent.role, planning=True), stage("agent.decide." + agent.role):
-                reply = provider.role_action(
-                    prompt(agent.prompt_key), agent.brief(goal, facts), schemas
+                brief = agent.brief(goal, facts)
+                model = RunnableLambda(
+                    lambda system: provider.role_action(system, brief, schemas), name="role_action"
                 )
+                reply = model.invoke(prompt(agent.prompt_key))
             if isinstance(reply, tuple) and len(reply) == 2:
                 args = Args.model_validate(reply[1])
                 chosen = (reply[0], args.shot, args.variant)
@@ -235,7 +236,7 @@ class Supervisor:
         worker = self.tools[role]
         with self.run.bind(), stage("delegate." + role, "agent", agent=role):
             prompt(worker.agent.prompt_key)
-            worker.run(self.toolkit, Order(goal, act, self._decision, probe))
+            worker.run(Order(goal, act, self._decision, probe))
 
     def dispatch(
         self, task: Task, invoke, *, ready=None, feedback=None, probe=None, configure=None

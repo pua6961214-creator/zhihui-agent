@@ -130,3 +130,12 @@ def initialize(queue):
         db.execute(
             "INSERT INTO studio_cluster VALUES(1,?,?,?)", (queue.cluster, uuid.uuid4().hex, VERSION)
         )
+
+
+def upgrade(queue):
+    """旧集群保留原有任务表。只在管理员显式升级时补建独立的草稿表。"""
+    with session(queue) as db:
+        identity(db, queue)
+        for command in Path(__file__).with_name("cluster.sql").read_text().split(";"):
+            if command.strip().startswith("CREATE TABLE IF NOT EXISTS design_drafts "):
+                db.execute(command)

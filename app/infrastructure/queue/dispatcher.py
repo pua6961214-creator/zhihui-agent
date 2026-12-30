@@ -14,6 +14,7 @@ from app.application.product.previews import make_previews
 from app.application.workflows.activity import RunTrace
 from app.domain.design.models import StudioError
 from app.domain.session.chat import Direction, ThreadBusy
+from app.infrastructure.persistence.drafts import claim
 from app.infrastructure.queue.streams import Streams
 from app.infrastructure.queue.task_ledger import ACTIVE
 from app.infrastructure.queue.task_state import check_lease, clock, lock
@@ -105,6 +106,7 @@ class Dispatcher:
         style="",
         search=True,
         owner="",
+        options=None,
     ):
         trace = RunTrace(self.journal)
         key = trace.id
@@ -119,6 +121,8 @@ class Dispatcher:
         }
         if self.cfg.cluster:
             payload["route_digest"] = route_digest(route)
+        if options:
+            payload["options"] = options.model_dump(mode="json", exclude_defaults=True)
         if brief:
             payload["brief"] = brief.model_dump(mode="json")
         photos = dict(extras or {})
@@ -134,6 +138,8 @@ class Dispatcher:
         with self.store.session() as db:
             lock(db)
             now = clock(db)
+            if options and options.draft and (prior := claim(db, options, thread, key)):
+                return prior, thread
             if thread:
                 if db.execute(
                     f"SELECT 1 FROM queue_tasks WHERE thread=? AND state IN {ACTIVE}", (thread,)

@@ -11,6 +11,20 @@ const fields = [
 type Field = keyof ModelSelection;
 export const selectionKey = "mopian.selection.v2";
 
+export function canEnhance(catalog: ModelCatalog | null, selection: ModelSelection | null) {
+  if (!selection || !catalog) return false;
+  const chat =
+    selection.chat_model_id === "auto"
+      ? catalog.chat_models.some((m) => !["auto", "local"].includes(m.id))
+      : selection.chat_model_id !== "local";
+  return (
+    chat ||
+    selection.image_model_id !== "local" ||
+    (["auto", "web"].includes(selection.search_mode) &&
+      catalog.search_modes.some((m) => m.id === "web"))
+  );
+}
+
 export function restoreSelection(catalog: ModelCatalog): ModelSelection {
   const safe = { chat_model_id: "local", image_model_id: "local", search_mode: "off" };
   const raw = localStorage.getItem(selectionKey);

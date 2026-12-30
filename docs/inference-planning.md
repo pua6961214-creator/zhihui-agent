@@ -1,4 +1,4 @@
-# 墨片 P1 / P2 · 推理与规划
+# 智绘 P1 / P2 · 推理与规划
 
 公开版保留指标，移除商业图库缩略图。可打开 `docs/p1-p2.html` 和 `eval/baselines/p1-p2.json` · [原始并发基线](../eval/baselines/p0-performance.json)
 

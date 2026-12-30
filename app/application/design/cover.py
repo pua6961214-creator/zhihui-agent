@@ -6,6 +6,7 @@ from app.domain.design.models import Kind
 
 def alternate(plan, shot):
     p, k = plan.production, shot.kind
+    locked = p.anchors.get(k, p.locked_anchor)
     board = p.director
     rows = p.candidates[k]
     first = rows[0]
@@ -18,9 +19,7 @@ def alternate(plan, shot):
             (
                 r
                 for r in rows[1:]
-                if r.frame
-                and r.photo == first.photo
-                and (not p.locked_anchor or r.frame.anchor == p.locked_anchor)
+                if r.frame and r.photo == first.photo and (not locked or r.frame.anchor == locked)
             ),
             None,
         )
@@ -56,7 +55,7 @@ def alternate(plan, shot):
         if not usable:
             return existing()
         idx = max(usable)[2]
-    anchor = p.locked_anchor or (
+    anchor = locked or (
         "center"
         if ratio > 1.23 or (ratio >= 0.86 and not detail)
         else "left"
@@ -88,7 +87,7 @@ def alternate(plan, shot):
         lines = 2 if title >= 5 or textwidth < 510 else 1
         height = min(1410, width / ratio)
         base = round(812 + height / 2)
-        if feature and board.tone == "鲜明活力" and not p.locked_anchor:
+        if feature and board.tone == "鲜明活力" and not locked:
             angle = 5 if anchor == "left" else -5
         product = (x, 74, x + width, base)
         t = 132 if idx is not None else max(177, round(679 - height * 0.22))

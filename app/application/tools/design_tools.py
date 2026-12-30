@@ -18,6 +18,7 @@ from app.application.product.product_source import bind_source
 from app.application.usecases.conversation import apply_direction
 from app.domain.design.art import DesignStep, Production
 from app.domain.design.models import Kind, StudioError
+from app.domain.session.drafts import LayoutConflict
 
 
 def inspect_plate(provider, folder, plan):
@@ -84,7 +85,19 @@ class DesignTools:
     """主 Agent 的一次提交内调度本地工具，共享 Harness、预算和进度通道。"""
 
     def __init__(
-        self, workflow, folder, plan, direction, step, upload, request, extras, recall=None
+        self,
+        workflow,
+        folder,
+        plan,
+        direction,
+        step,
+        upload,
+        request,
+        extras,
+        recall=None,
+        *,
+        planning=False,
+        prepared=False,
     ):
         self.agent = workflow.agent
         self.renderer = workflow.renderer
@@ -92,21 +105,30 @@ class DesignTools:
         self.step, self.upload, self.request, self.extras = step, upload, request, extras
         self.scene_prompt = direction.scene_prompt if direction else ""
         self.recall = recall or Recall()
-        self.prod = plan.production = Production(
-            edition=13,
-            selling_version=1,
-            fixed_dish=any(word in request for word in ("盘", "碗", "纸船", "纸托")),
-            props=not self.recall.rules.props
-            and not packaging_only(request)
-            and not any(
-                term in request for term in ("不要道具", "不加道具", "无装饰", "不要装饰", "纯背景")
-            ),
-            strategy=getattr(direction, "strategy", "auto"),
-            unified="统一风格" in request or self.recall.rules.series == "unified",
-            locked_palette=self.recall.rules.palette,
+        self.planning = planning
+        self.prepared = prepared
+        self.slot = "planning" if planning else "design"
+        self.prod = plan.production = (
+            plan.production
+            if prepared
+            else Production(
+                edition=13,
+                selling_version=1,
+                fixed_dish=any(word in request for word in ("盘", "碗", "纸船", "纸托")),
+                props=not self.recall.rules.props
+                and not packaging_only(request)
+                and not any(
+                    term in request
+                    for term in ("不要道具", "不加道具", "无装饰", "不要装饰", "纯背景")
+                ),
+                strategy=getattr(direction, "strategy", "auto"),
+                unified="统一风格" in request or self.recall.rules.series == "unified",
+                locked_palette=self.recall.rules.palette,
+            )
         )
         self.variant = "auto"
-        self.done = set()
+        self.done = {(step.tool, step.role) for step in self.prod.steps}
+        self.evidence = None
         self.pending = {}
         self.actions = {
             "verify_source": self.source,
@@ -128,6 +150,8 @@ class DesignTools:
     def frontier(self):
         from app.application.agents.planning import design_graph
 
+        if self.planning and ("direct_shots", "") in self.done:
+            return ()
         return tuple(design_graph(self).ready(self.done))
 
     def next_task(self):
@@ -196,7 +220,15 @@ class DesignTools:
         with stage("design." + name, "tool", role=str(role)) as span:
 
             def execute(name=name, shot=shot):
-                value = self.actions[name](shot)
+                try:
+                    value = self.actions[name](shot)
+                except StudioError as exc:
+                    if self.prepared and getattr(exc, "layout_rejected", False):
+                        label = shot.label if shot else "套图复核时"
+                        raise LayoutConflict(
+                            f"{label}重排后仍无法让文字避开商品，请缩短标题或调整主体位置。"
+                        ) from exc
+                    raise
                 if not isinstance(value, str):
                     raise StudioError("设计工具未返回有效的执行摘要。")
                 return value
@@ -236,7 +268,7 @@ class DesignTools:
             }.get(name, shot.label if shot else "设计")
             cp.save(
                 run,
-                "design",
+                self.slot,
                 label,
                 {
                     "plan": self.plan,
@@ -261,7 +293,7 @@ class DesignTools:
     def run(self):
         run = active.get()
         cp = run.checkpoints if run else None
-        if cp and (saved := cp.load(run, "design", self.folder)):
+        if cp and (saved := cp.load(run, self.slot, self.folder)):
             for field in type(self.plan).model_fields:
                 setattr(self.plan, field, getattr(saved["plan"], field))
             self.prod = self.plan.production
@@ -270,12 +302,22 @@ class DesignTools:
             self.progress = saved["progress"]
             self.evidence = saved["evidence"]
             self.step(self.progress or 43, "已恢复设计进度，继续处理剩余图片")
-        if run:
-            while role := self.mission(run)[0]:
+        from app.application.agents.graph import run_graph
+        from app.application.agents.supervisor import OWNER
+
+        def decide():
+            if run:
+                return self.mission(run)[0]
+            task = self.next_task()
+            return OWNER[task[0]] if task else None
+
+        def execute(role):
+            if run:
                 self._group(run, role)
-        else:
-            while task := self.next_task():
-                self._step(task)
+            else:
+                self._step(self.next_task())
+
+        run_graph(decide, execute)
         plan = self.plan
         if plan.checks:
             partial = {

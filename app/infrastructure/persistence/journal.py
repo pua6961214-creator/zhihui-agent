@@ -5,6 +5,8 @@ import json
 from collections import defaultdict
 from threading import Lock
 
+from app.domain.session.chat import Direction
+from app.infrastructure.persistence.drafts import settle_draft
 from app.infrastructure.queue.task_ledger import Ledger
 from app.infrastructure.queue.task_state import check_lease, in_attempt
 
@@ -24,24 +26,39 @@ class RunJournal:
             interrupted = db.execute("""SELECT * FROM runs WHERE state='running'
                 AND NOT EXISTS (SELECT 1 FROM queue_tasks WHERE id=runs.id)""").fetchall()
             for row in interrupted:
+                completed = db.execute(
+                    "SELECT 1 FROM jobs WHERE id=? AND state='done'", (row["id"],)
+                ).fetchone()
                 run = json.loads(row["snapshot"])
-                run["state"] = "failed"
+                run["state"] = "done" if completed else "failed"
                 events = run["events"]
-                detail = "服务已重启，本轮中断。请重新发送。"
+                if completed:
+                    # 制作已落盘，对话可能还没写回。重新关联原作品，避免提示重复制作。
+                    detail = "服务重启后已找回本轮完成的套图，可以直接下载。"
+                    direction = Direction(action="create", answer=detail)
+                    db.execute(
+                        """UPDATE turns SET job_id=?,answer=?,direction=?
+                           WHERE seq=? AND job_id IS NULL""",
+                        (row["id"], detail, direction.model_dump_json(), row["turn_seq"]),
+                    )
+                else:
+                    detail = "服务已重启，本轮中断。请重新发送。"
+                settle_draft(db, row["id"], bool(completed))
                 if events[-1]["type"] in ("TOOL_CALL_START", "TOOL_CALL_PROGRESS"):
                     events.append(
                         {
                             **events[-1],
                             "seq": len(events) + 1,
                             "type": "TOOL_CALL_RESULT",
-                            "status": "failed",
+                            "status": run["state"],
                             "detail": detail,
                         }
                     )
-                events.append({"seq": len(events) + 1, "type": "RUN_ERROR", "detail": detail})
+                end = "RUN_FINISHED" if completed else "RUN_ERROR"
+                events.append({"seq": len(events) + 1, "type": end, "detail": detail})
                 db.execute(
-                    "UPDATE runs SET state='failed',snapshot=? WHERE id=?",
-                    (json.dumps(run, ensure_ascii=False), row["id"]),
+                    "UPDATE runs SET state=?,snapshot=? WHERE id=?",
+                    (run["state"], json.dumps(run, ensure_ascii=False), row["id"]),
                 )
 
     def publish(self, trace):
@@ -60,9 +77,13 @@ class RunJournal:
                     json.dumps(trace.snapshot(), ensure_ascii=False),
                 ),
             )
+            if trace.state == "done" and trace.publish_draft:
+                trace.publish_draft(db)
             # 最终事件可见时，同一对话必须已允许下一轮提交。
             if in_attempt() and trace.state == "done":
                 Ledger.finish(db, trace.id, "done", None)
+            elif not in_attempt() and trace.state != "running":
+                settle_draft(db, trace.id, trace.state == "done")
         with self.lock:
             for loop, signal in self.listeners.get(trace.id, ()):
                 if not loop.is_closed():

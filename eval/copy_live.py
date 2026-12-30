@@ -106,7 +106,7 @@ def main():
         and settings.reference_model == MODEL
         and settings.reference_url == URL
     ):
-        raise RuntimeError("需要墨片已配置的智谱视觉 Flash")
+        raise RuntimeError("需要智绘已配置的智谱视觉 Flash")
     model = ClipModel(RUNTIME / "models/clip-b32")
     folder = RUNS / "ad-flash-three"
     folder.mkdir(exist_ok=False)

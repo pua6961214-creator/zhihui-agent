@@ -65,13 +65,20 @@ def review_pixels(folder):
     )
 
 
+def unverified_claim(plan, shot):
+    if not shot.text:
+        return False
+    facts = (plan.brief.name + " " + plan.brief.selling_points).casefold()
+    copy = f"{shot.text.headline} {shot.text.subtitle or ''}"
+    return any(m[0].casefold() not in facts for m in FACT.finditer(copy))
+
+
 def review_exports(folder, plan):
     # Legacy and test renderers can omit previews or export only one shot.
     plan.commercial = None
     if not all((folder / f"{k}.jpg").is_file() for k in Kind):
         return
     audit = review_pixels(folder)
-    facts = (plan.brief.name + " " + plan.brief.selling_points).casefold()
     for shot in plan.shots:
         kind = shot.kind
         layout = plan.checks.get(kind)
@@ -82,8 +89,6 @@ def review_exports(folder, plan):
                 audit.layout_flags.append(f"{kind}.contrast")
             if not layout.crop and layout.long_edge < 0.62:
                 audit.layout_flags.append(f"{kind}.sparse")
-        if shot.text:
-            copy = f"{shot.text.headline} {shot.text.subtitle or ''}"
-            if any(m[0].casefold() not in facts for m in FACT.finditer(copy)):
-                audit.layout_flags.append(f"{kind}.claim")
+        if unverified_claim(plan, shot):
+            audit.layout_flags.append(f"{kind}.claim")
     plan.commercial = audit

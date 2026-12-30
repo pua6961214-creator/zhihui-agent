@@ -1,4 +1,4 @@
-"""批量采集公开商品页或已授权网页归档，直接接入墨片双库。"""
+"""批量采集公开商品页或已授权网页归档，直接接入智绘双库。"""
 
 import argparse
 import json
@@ -70,7 +70,7 @@ def main(argv=None):
         help="每款最多采集的详情图数，默认 6",
     )
     parser.add_argument("--report", type=Path, help="新建 JSONL 商品信息及逐图处理报告")
-    parser.add_argument("--data-dir", type=Path, help="默认使用墨片数据目录")
+    parser.add_argument("--data-dir", type=Path, help="默认使用智绘数据目录")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument(
         "--dry-run", action="store_true", help="联网或读归档，在临时快照完整试运行，不写正式库"

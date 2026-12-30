@@ -9,7 +9,7 @@ def main():
     from .runner import PROFILES, run
     from .suite import prepare
 
-    parser = argparse.ArgumentParser(description="墨片商品套图离线回归")
+    parser = argparse.ArgumentParser(description="智绘商品套图离线回归")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("prepare", help="只读核验测试集并冻结本地图像和向量快照")
     execute = commands.add_parser("run", help="运行离线评估或续跑同一批次")

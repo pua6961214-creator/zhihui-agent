@@ -81,15 +81,7 @@ export type Study = {
   }[];
 };
 export type Stage = {
-  pattern:
-    | "arch"
-    | "rays"
-    | "folds"
-    | "orbit"
-    | "lattice"
-    | "ripple"
-    | "wave"
-    | "terrace";
+  pattern: "arch" | "rays" | "folds" | "orbit" | "lattice" | "ripple" | "wave" | "terrace";
   surface: "paper" | "stone" | "oak" | "glass" | "satin";
   palette: "amber" | "jade" | "lagoon" | "rose" | "cobalt" | "oat" | "citrus";
   angle: number;
@@ -370,14 +362,21 @@ export type Job = {
 };
 export type Result = Job & { plan: Plan };
 
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch("/api/" + path, init);
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
-    throw new Error(
-      typeof error.detail === "string"
-        ? error.detail
-        : "请求未完成，请检查输入或本地服务。",
+    throw new ApiError(
+      typeof error.detail === "string" ? error.detail : "请求未完成，请检查输入或本地服务。",
+      response.status,
     );
   }
   return response.json();
@@ -403,6 +402,7 @@ export function errorMessage(error: unknown) {
 
 export type Thread = {
   id: string;
+  has_draft?: boolean;
   title: string;
   created: number;
   product: string;
@@ -438,6 +438,7 @@ export type Run = {
   report?: Study | null;
 };
 export type Turn = {
+  draft?: DesignDraft;
   run?: Run;
   seq: number;
   attached: boolean;
@@ -449,6 +450,28 @@ export type Turn = {
   created: number;
   reference?: { id: string; kind: Shot["kind"] };
 };
+export type DraftShot = Pick<Shot, "kind" | "label"> &
+  Text & {
+    hidden: boolean;
+    anchor: "auto" | "left" | "center" | "right";
+    placement: "left" | "center" | "right";
+  };
+export type DesignDraft = {
+  id: string;
+  version: number;
+  expires: number;
+  task: string | null;
+  product: string;
+  style: Style;
+  shots: DraftShot[];
+  preview_url: string;
+  enhanced: boolean;
+  image_name: string;
+  online_image: boolean;
+  plate_ready: boolean;
+  problem: string;
+  last_edit: string;
+};
 export type Conversation = { id: string; turns: Turn[] };
 export const extraRoles = ["loose", "detail", "side", "back"] as const;
 export type ExtraRole = (typeof extraRoles)[number];
@@ -459,6 +482,8 @@ export const roleNames = {
   back: "背面实拍",
 };
 export type Draft = {
+  creation?: "preview" | "instant";
+  enhanced?: boolean;
   master?: File;
   text: string;
   viewSet?: { id: string; roles: ExtraRole[] };
@@ -467,10 +492,8 @@ export type Draft = {
 } & Partial<Record<ExtraRole, File>>;
 export const blank: Draft = { text: "", image: null };
 export const archiveURL = (id: string) => "/api/jobs/" + id + "/download";
-export const cutoutURL = (id: string) =>
-  "/api/jobs/" + id + "/files/cutout.png";
-export const unfinished = (j: Job | null) =>
-  j?.state === "queued" || j?.state === "running";
+export const cutoutURL = (id: string) => "/api/jobs/" + id + "/files/cutout.png";
+export const unfinished = (j: Job | null) => j?.state === "queued" || j?.state === "running";
 export const displayedDate = (time: number) =>
   new Date(time * 1000).toLocaleDateString("zh-CN", {
     month: "short",
